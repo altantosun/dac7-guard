@@ -2,6 +2,22 @@
 
 All notable changes to **DAC7 Guard** will be documented in this file.
 
+## [0.2.2] - 2026-12-15
+
+### Fixed & Hardened
+- **Vinted inbox accuracy**: Exclude the user's own purchases (*Bought / Gekauft / Kupione / Acheté*) and pending/reserved orders when scanning `/inbox` or `/my_orders`; pause SPA route watcher when tab is hidden.
+- **eBay multi-quantity & price accuracy**: Only use verified order IDs as `externalId` (never listing IDs), ignore strikethrough/shipping prices, and never record an unparsed price as `0 €`.
+- **Currency regex hardening**: Unicode word-boundary matching (`\p{L}`) prevents false matches on accented words (e.g. Polish `12 królik`), plus Bulgarian Lev (`лв.`) support.
+- **Service Worker & Dashboard hardening**: Coalesced badge refreshes, read-after-write consistency (`await writeQueue`), sender/payload/batch-size validation, HTML escaping, double-submit/import/clear guards, and `defaultReportable` payment-method defaults across all EU platforms.
+- **E2E Test Suite**: Added zero-dependency end-to-end tests covering all supported EU marketplaces, service-worker message passing, toolbar badges, and CSV/JSON export.
+
+## [0.2.1] - 2026-12-15
+
+### Fixed
+- **eBay EU/PL/UK support**: Match My eBay Sold (`/mys/*`, `/mye/*`, `/mesh/ord/*`) in addition to Seller Hub (`/sh/*`) across all EU/UK/COM eBay domains, with resilient DOM fallback selectors.
+- **Vinted SPA & Polish/EU support**: Dynamically activate floating pill during client-side SPA navigation (`vinted.pl/` → `/my_orders/sold`), expanded Polish/EU completed status keywords, and local PLN/CZK/GBP/SEK/DKK/HUF/RON/CHF → EUR reference conversion.
+- **Full EN/DE localization**: Localized overlay pill, quick-capture modal, scan toasts, popup platform hints/quick-add form, and dashboard table/guide.
+
 ## [0.2.0] - 2026-11-23
 
 ### Added

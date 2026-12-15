@@ -354,11 +354,14 @@ async function mountMarketplacePage({ url, uiLang = 'en-US', buildDom }) {
   vm.runInNewContext(OVERLAY_SRC, ctx);
   let widgetOpts = null;
   let widgetInstance = null;
-  const origCreate = ctx.window.__DAC7_GUARD_WIDGET__.createWidget;
-  ctx.window.__DAC7_GUARD_WIDGET__.createWidget = (opts) => {
-    widgetOpts = opts;
-    widgetInstance = origCreate(opts);
-    return widgetInstance;
+  const origGuard = ctx.window.__DAC7_GUARD_WIDGET__;
+  ctx.window.__DAC7_GUARD_WIDGET__ = {
+    ...origGuard,
+    createWidget: (opts) => {
+      widgetOpts = opts;
+      widgetInstance = origGuard.createWidget(opts);
+      return widgetInstance;
+    }
   };
 
   // 2. Run all remaining injected scripts for this URL
@@ -777,4 +780,94 @@ test('E2E [Badge + Thresholds + Export]: crossing 80% warning & >2000 EUR exceed
   const backup = buildJsonBackup(allSales);
   const parsed = parseJsonBackup(backup);
   assert.equal(parsed.sales.length, 2);
+});
+
+test('E2E [Hardening]: Vinted skips own purchases/reserved, eBay ignores listing ID as externalId, SW rejects invalid batches', async () => {
+  resetExtensionState();
+
+  // 1. Vinted /inbox with a purchase + a reserved item + a real completed sale
+  const vintedInbox = await mountMarketplacePage({
+    url: 'https://www.vinted.pl/inbox',
+    uiLang: 'pl-PL',
+    buildDom(body, h) {
+      body.appendChild(
+        h('a', {
+          attrs: { href: '/inbox/500001', class: 'web_ui__Cell__cell' },
+          textContent: 'Bluza Nike Kupione Dostarczono 100,00 zł',
+          children: [
+            h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Bluza Nike' }),
+            h('span', { attrs: { class: 'web_ui__Text__subtitle' }, textContent: '100,00 zł' })
+          ]
+        })
+      );
+      body.appendChild(
+        h('a', {
+          attrs: { href: '/inbox/500002', class: 'web_ui__Cell__cell' },
+          textContent: 'Kurtka Zarezerwowane 150,00 zł',
+          children: [
+            h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Kurtka' }),
+            h('span', { attrs: { class: 'web_ui__Text__subtitle' }, textContent: '150,00 zł' })
+          ]
+        })
+      );
+      body.appendChild(
+        h('a', {
+          attrs: { href: '/inbox/500003', class: 'web_ui__Cell__cell' },
+          textContent: 'Buty Adidas Sprzedano 200,00 zł',
+          children: [
+            h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Buty Adidas' }),
+            h('span', { attrs: { class: 'web_ui__Text__subtitle' }, textContent: '200,00 zł' })
+          ]
+        })
+      );
+    }
+  });
+  const vRes = await vintedInbox.runScanAndSave();
+  assert.equal(vRes.added, 1);
+  assert.equal(vRes.items[0].title, 'Buty Adidas');
+
+  // 2. eBay row without verified order ID must NOT use /itm/ listing ID as externalId
+  const ebayNoOrderId = await mountMarketplacePage({
+    url: 'https://www.ebay.de/mys/sold',
+    uiLang: 'de-DE',
+    buildDom(body, h) {
+      const main = h('main');
+      main.appendChild(
+        h('article', {
+          attrs: { class: 'sold-card' },
+          children: [
+            h('a', { attrs: { href: '/itm/123456789012' }, textContent: 'USB-C Kabel' }),
+            h('del', { children: [h('span', { attrs: { class: 'price' }, textContent: '29,99 €' })] }),
+            h('span', { attrs: { class: 'total-price' }, textContent: '19,99 €' })
+          ]
+        })
+      );
+      body.appendChild(main);
+    }
+  });
+  const eRes = await ebayNoOrderId.runScanAndSave();
+  assert.equal(eRes.added, 1);
+  assert.equal(eRes.items[0].externalId, null);
+  assert.equal(eRes.items[0].sellPrice, 19.99);
+
+  // 3. Service Worker rejects oversized batch (> 500) and invalid platform
+  const bigBatch = Array.from({ length: 501 }, (_, i) => ({ platform: 'ebay', title: `Item ${i}`, sellPrice: 10 }));
+  const rejectBig = await sendToServiceWorker({
+    type: 'DAC7_ADD_SALES_BATCH',
+    platform: 'ebay',
+    payload: bigBatch
+  });
+  assert.equal(rejectBig.ok, false);
+
+  const rejectProto = await sendToServiceWorker({
+    type: 'DAC7_GET_SUMMARY',
+    platform: '__proto__'
+  });
+  assert.equal(rejectProto.ok, false);
+
+  // 4. normalizeSale defaults non-reportable EU platforms (willhaben, leboncoin) to cash
+  const { normalizeSale } = await import('../src/shared/storage.js');
+  assert.equal(normalizeSale({ platform: 'willhaben', title: 'Test', sellPrice: 50 }).paymentMethod, 'cash');
+  assert.equal(normalizeSale({ platform: 'leboncoin', title: 'Test', sellPrice: 50 }).reportable, false);
+  assert.equal(normalizeSale({ platform: 'etsy', title: 'Test', sellPrice: 50 }).paymentMethod, 'platform');
 });

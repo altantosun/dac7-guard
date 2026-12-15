@@ -165,7 +165,7 @@ async function init() {
   const dateInput = els.quickAddForm.querySelector('input[name="date"]');
   if (dateInput) dateInput.value = getTodayIso();
   const pmSelect = els.quickAddForm.querySelector('select[name="paymentMethod"]');
-  if (pmSelect) pmSelect.value = state.platform === 'kleinanzeigen' ? 'cash' : 'platform';
+  if (pmSelect) pmSelect.value = PLATFORMS[state.platform]?.defaultReportable ? 'platform' : 'cash';
 
   populateYears();
   render();
@@ -206,7 +206,7 @@ async function init() {
     els.quickAddForm.querySelector('input[name="date"]').value = getTodayIso();
     els.quickAddForm.querySelector('input[name="isEverydayItem"]').checked = true;
     els.quickAddForm.querySelector('select[name="paymentMethod"]').value =
-      state.platform === 'kleinanzeigen' ? 'cash' : 'platform';
+      PLATFORMS[state.platform]?.defaultReportable ? 'platform' : 'cash';
     els.quickAddForm.classList.add('hidden');
     els.toggleAddBtn.classList.remove('hidden');
     populateYears();

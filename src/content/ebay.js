@@ -4,17 +4,25 @@
  */
 
 (function () {
-  if (!window.__DAC7_GUARD_WIDGET__) return;
+  'use strict';
+
+  const guard = window.__DAC7_GUARD_WIDGET__;
+  if (!guard || window.__DAC7_GUARD_EBAY_INITIALIZED__) return;
+  window.__DAC7_GUARD_EBAY_INITIALIZED__ = true;
 
   const EXCLUDED_RE =
-    /storniert|abgebrochen|nicht bezahlt|cancelled|canceled|refunded|unpaid|anulowan|nieop[łl]acon|zwrot|annul[eé]|cancelado|annullato|geannuleerd/i;
+    /(?:^|[^\p{L}\p{N}])(?:storniert\p{L}*|abgebrochen|nicht\s+bezahlt|unbezahlt|zur[üu]ckerstatt\p{L}*|cancelled|canceled|refund\p{L}*|unpaid|not\s+paid|awaiting\s+payment|anulowan\p{L}*|nieop[łl]acon\p{L}*|zwrot\p{L}*|annul[eé]\p{L}*|rembours[eé]\p{L}*|cancelad[oa]s?|annullat[oaie]|geannuleerd|terugbetaald)(?=$|[^\p{L}\p{N}])/iu;
+
+  const NON_SALE_PRICE_SELECTOR =
+    'del, s, [class*="shipping"], [class*="postage"], [class*="discount"], [class*="original-price"], [data-testid*="shipping"]';
 
   function extractRowPrice(row) {
-    const helper = window.__DAC7_GUARD_WIDGET__.extractPriceWithCurrency;
-    const priceEl = row.querySelector(
+    const helper = guard.extractPriceWithCurrency;
+    const priceCandidates = row.querySelectorAll(
       '[data-testid*="order-total"], [data-test-id*="total"], [data-testid*="price"], .total-price, td.total, .price, .amount, [class*="total-price"], [class*="order-total"], [class*="price"]'
     );
-    if (priceEl) {
+    for (const priceEl of priceCandidates) {
+      if (priceEl.closest && priceEl.closest(NON_SALE_PRICE_SELECTOR)) continue;
       const fromEl = helper(priceEl.textContent, { allowBareNumber: false });
       if (fromEl) return fromEl;
     }
@@ -31,8 +39,7 @@
       return primary.filter((el) => !primary.some((other) => other !== el && el.contains(other)));
     }
 
-    // Resilient fallback for updated My eBay / Seller Hub DOM layouts:
-    // locate item/order links inside main content and walk up to each row/card container.
+    // Resilient fallback for updated My eBay / Seller Hub DOM layouts
     const root = document.querySelector('main, #mainContent, [role="main"]') || document.body;
     const links = Array.from(root.querySelectorAll('a[href*="/itm/"], a[href*="/ord/details"]'));
     const containers = new Set();
@@ -42,7 +49,8 @@
         containers.add(container);
       }
     });
-    return Array.from(containers);
+    const list = Array.from(containers);
+    return list.filter((el) => !list.some((other) => other !== el && el.contains(other)));
   }
 
   function scanEbayOrders(lang = 'en') {
@@ -56,16 +64,13 @@
 
       const orderLink = row.querySelector('a[href*="/ord/details"], a[href*="orderid="]');
       const itemLink = row.querySelector('a[href*="/itm/"]');
-      const hrefForId =
-        (orderLink && orderLink.getAttribute('href')) ||
-        (itemLink && itemLink.getAttribute('href')) ||
-        '';
+      const orderHref = (orderLink && orderLink.getAttribute('href')) || '';
 
+      // Only use verified order IDs as externalId (never listing IDs, which repeat across multi-quantity sales)
       const orderId =
         row.getAttribute('data-order-id') ||
-        (hrefForId.match(/orderid=([0-9-]{8,24})/i) || [])[1] ||
+        (orderHref.match(/orderid=([0-9-]{8,24})/i) || [])[1] ||
         (text.match(/\b\d{2}-\d{5}-\d{5}\b/) || [])[0] ||
-        (hrefForId.match(/\/itm\/(?:[^/]+\/)?(\d{9,14})/) || [])[1] ||
         null;
 
       const titleEl =
@@ -75,11 +80,11 @@
       if (!title) return;
 
       const priceInfo = extractRowPrice(row);
-      // Require either a currency-anchored price or an explicit eBay order ID to avoid nav/promo noise
-      if (!priceInfo && !orderId) return;
+      // Never record an unknown/unparsed price as a 0 EUR sale
+      if (!priceInfo) return;
 
-      const eurAmount = priceInfo ? priceInfo.eurAmount : 0;
-      const key = orderId || `${title}_${eurAmount}`;
+      const eurAmount = priceInfo.eurAmount;
+      const key = orderId || `${title}\u0000${eurAmount}`;
       if (seen.has(key)) return;
       seen.add(key);
 
@@ -87,10 +92,7 @@
         lang === 'de'
           ? 'Automatisch von eBay-Verkaufsübersicht erfasst'
           : 'Automatically scanned from eBay Sold Orders';
-      const note =
-        priceInfo && priceInfo.convertedNote
-          ? `${baseNote} • ${priceInfo.convertedNote}`
-          : baseNote;
+      const note = priceInfo.convertedNote ? `${baseNote} • ${priceInfo.convertedNote}` : baseNote;
 
       results.push({
         platform: 'ebay',
@@ -108,7 +110,7 @@
     return results;
   }
 
-  const widget = window.__DAC7_GUARD_WIDGET__.createWidget({
+  const widget = guard.createWidget({
     platform: 'ebay',
     platformName: 'eBay',
     defaultPaymentMethod: 'platform',

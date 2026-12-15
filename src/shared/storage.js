@@ -34,9 +34,9 @@ export function normalizeSale(rawInput) {
   const platform = PLATFORMS[input.platform] ? input.platform : 'kleinanzeigen';
   const paymentMethod = PAYMENT_METHODS[input.paymentMethod]
     ? input.paymentMethod
-    : platform === 'kleinanzeigen'
-      ? 'cash'
-      : 'platform';
+    : PLATFORMS[platform]?.defaultReportable
+      ? 'platform'
+      : 'cash';
 
   const reportable =
     typeof input.reportable === 'boolean'

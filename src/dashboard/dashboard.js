@@ -87,6 +87,20 @@ function statusLabel(status, lang) {
   return t('okShort', lang);
 }
 
+let isSubmitting = false;
+let isImporting = false;
+let isClearing = false;
+let settingsSequence = 0;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function currentLang() {
   return detectLocale(state.settings?.language || 'auto');
 }
@@ -212,16 +226,16 @@ function renderTable(lang) {
     const pmName = getPaymentMethodLabel(sale.paymentMethod, lang);
 
     tr.innerHTML = `
-      <td style="white-space:nowrap;">${sale.date}</td>
-      <td>${pName}</td>
+      <td style="white-space:nowrap;">${escapeHtml(sale.date)}</td>
+      <td>${escapeHtml(pName)}</td>
       <td>
         <div class="title-cell"></div>
         <div class="note-line"></div>
       </td>
-      <td class="num"><strong>${formatEur(sale.sellPrice)}</strong></td>
-      <td class="num">${hasBuy ? formatEur(sale.buyPrice) : '–'}</td>
+      <td class="num"><strong>${escapeHtml(formatEur(sale.sellPrice))}</strong></td>
+      <td class="num">${hasBuy ? escapeHtml(formatEur(sale.buyPrice)) : '–'}</td>
       <td class="num ${diff !== null ? (diff > 0 ? 'profit-pos' : 'profit-neg') : ''}">
-        ${diff !== null ? `${diff > 0 ? '+' : ''}${formatEur(diff)}` : '–'}
+        ${diff !== null ? `${diff > 0 ? '+' : ''}${escapeHtml(formatEur(diff))}` : '–'}
       </td>
       <td>
         <span class="badge ${reportable ? 'warning' : 'ok'}">${reportable ? t('yes', lang) : t('no', lang)}</span>
@@ -277,7 +291,7 @@ function resetAddForm() {
   const plat = els.addForm.querySelector('select[name="platform"]');
   const pm = els.addForm.querySelector('select[name="paymentMethod"]');
   if (plat && pm) {
-    pm.value = plat.value === 'kleinanzeigen' ? 'cash' : 'platform';
+    pm.value = PLATFORMS[plat.value]?.defaultReportable ? 'platform' : 'cash';
   }
   const submitBtn = els.addForm.querySelector('button[type="submit"]');
   if (submitBtn) submitBtn.textContent = t('saveSale', currentLang());
@@ -366,32 +380,41 @@ async function init() {
 
   els.addForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(els.addForm);
-    const paymentMethod = String(fd.get('paymentMethod'));
-    const payload = {
-      platform: String(fd.get('platform')),
-      title: String(fd.get('title')).trim(),
-      date: String(fd.get('date')) || getTodayIso(),
-      sellPrice: Number.parseFloat(String(fd.get('sellPrice'))) || 0,
-      buyPrice: fd.get('buyPrice') ? Number.parseFloat(String(fd.get('buyPrice'))) : null,
-      paymentMethod,
-      reportable: paymentMethod === 'platform',
-      isEverydayItem: fd.get('isEverydayItem') === 'on',
-      heldUnderOneYear: fd.get('heldUnderOneYear') === 'on',
-      note: String(fd.get('note') || '').trim()
-    };
+    if (isSubmitting) return;
+    isSubmitting = true;
+    const submitBtn = els.addForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const fd = new FormData(els.addForm);
+      const paymentMethod = String(fd.get('paymentMethod'));
+      const payload = {
+        platform: String(fd.get('platform')),
+        title: String(fd.get('title')).trim(),
+        date: String(fd.get('date')) || getTodayIso(),
+        sellPrice: Number.parseFloat(String(fd.get('sellPrice'))) || 0,
+        buyPrice: fd.get('buyPrice') ? Number.parseFloat(String(fd.get('buyPrice'))) : null,
+        paymentMethod,
+        reportable: paymentMethod === 'platform',
+        isEverydayItem: fd.get('isEverydayItem') === 'on',
+        heldUnderOneYear: fd.get('heldUnderOneYear') === 'on',
+        note: String(fd.get('note') || '').trim()
+      };
 
-    if (state.editingId) {
-      await updateSale(state.editingId, payload);
-      state.sales = await getSales();
-    } else {
-      const res = await addSale(payload);
-      state.sales = res.sales;
+      if (state.editingId) {
+        await updateSale(state.editingId, payload);
+        state.sales = await getSales();
+      } else {
+        const res = await addSale(payload);
+        state.sales = res.sales;
+      }
+
+      resetAddForm();
+      populateYears();
+      render();
+    } finally {
+      isSubmitting = false;
+      if (submitBtn) submitBtn.disabled = false;
     }
-
-    resetAddForm();
-    populateYears();
-    render();
   });
 
   els.csvBtn.addEventListener('click', () => {
@@ -403,16 +426,18 @@ async function init() {
 
   // Settings listeners
   const persistSettings = async () => {
+    const seq = ++settingsSequence;
     const pct = Math.min(99, Math.max(50, Number(els.warnThresholdInput.value) || 80));
-    state.settings = await saveSettings({
+    const saved = await saveSettings({
       warningRatio: pct / 100,
       language: els.langSelect ? els.langSelect.value : 'auto',
       showFloatingPill: els.showPillCheck.checked,
       captureDeletePrompt: els.captureDeleteCheck.checked
     });
+    if (seq !== settingsSequence) return;
+    state.settings = saved;
     render();
-    const curLang = detectLocale(state.settings?.language || 'auto');
-    showMsg(t('settingsSaved', curLang));
+    showMsg(t('settingsSaved', currentLang()));
   };
 
   els.warnThresholdInput.addEventListener('change', persistSettings);
@@ -428,7 +453,8 @@ async function init() {
 
   els.jsonImportInput.addEventListener('change', async () => {
     const file = els.jsonImportInput.files?.[0];
-    if (!file) return;
+    if (!file || isImporting) return;
+    isImporting = true;
     const lang = currentLang();
     try {
       if (file.size > 5 * 1024 * 1024) {
@@ -448,17 +474,26 @@ async function init() {
     } catch (err) {
       showMsg(lang === 'en' ? `Import failed: ${err.message}` : `Import fehlgeschlagen: ${err.message}`);
     } finally {
+      isImporting = false;
       els.jsonImportInput.value = '';
     }
   });
 
   els.clearAllBtn.addEventListener('click', async () => {
+    if (isClearing) return;
     const lang = currentLang();
     if (!window.confirm(t('clearAllConfirm', lang))) return;
-    await clearAllSales();
-    state.sales = [];
-    render();
-    showMsg(t('allDataCleared', lang));
+    isClearing = true;
+    try {
+      await clearAllSales();
+      state.sales = [];
+      resetAddForm();
+      populateYears();
+      render();
+      showMsg(t('allDataCleared', lang));
+    } finally {
+      isClearing = false;
+    }
   });
 
   chrome.storage.onChanged.addListener(async () => {

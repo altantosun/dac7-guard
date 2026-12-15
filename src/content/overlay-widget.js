@@ -8,7 +8,7 @@
 
   // Approximate static ECB reference rates (1 unit of currency -> EUR) for zero-network EU DAC7 tracking.
   // Users can always adjust exact EUR amounts in the Dashboard.
-  const CURRENCY_TO_EUR = {
+  const CURRENCY_TO_EUR = Object.freeze({
     EUR: 1,
     PLN: 0.233,
     CZK: 0.04,
@@ -20,7 +20,15 @@
     GBP: 1.19,
     CHF: 1.06,
     USD: 0.92
-  };
+  });
+
+  const NUM_PAT =
+    '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d{1,3}(?:\\.\\d{3})+,\\d{1,2}|\\d+,\\d{1,2}|\\d{1,3}(?:\\.\\d{3})+|\\d+(?:\\.\\d{1,2})?)';
+  const CUR_PAT =
+    '(€|EUR|zł|zl|PLN|Kč|Kc|CZK|Ft|HUF|lei|RON|лв\\.?|BGN|£|GBP|CHF|SEK|DKK|kr\\.?|USD|\\$)';
+  const SUFFIX_PRICE_RE = new RegExp(`${NUM_PAT}\\s*${CUR_PAT}(?![\\p{L}])`, 'iu');
+  const PREFIX_PRICE_RE = new RegExp(`(?<![\\p{L}])${CUR_PAT}\\s*${NUM_PAT}`, 'iu');
+  const EUR_FORMATTERS = Object.create(null);
 
   const I18N = {
     de: {
@@ -165,21 +173,16 @@
     }
 
     const normalized = str.replace(/(\d)[\u00a0\u202f ]+(?=\d{3}(?:[^\d]|$))/g, '$1');
-    const numPat = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d{1,3}(?:\\.\\d{3})+,\\d{1,2}|\\d+,\\d{1,2}|\\d{1,3}(?:\\.\\d{3})+|\\d+(?:\\.\\d{1,2})?)';
-    const curPat = '(€|EUR|zł|zl|PLN|Kč|Kc|CZK|Ft|HUF|lei|RON|BGN|£|GBP|CHF|SEK|DKK|kr\\.?|USD|\\$)';
-
-    const suffixRe = new RegExp(`${numPat}\\s*${curPat}(?![a-zA-Z])`, 'i');
-    const prefixRe = new RegExp(`(?<![a-zA-Z])${curPat}\\s*${numPat}`, 'i');
 
     let rawNum = '';
     let rawCur = '';
 
-    const suf = normalized.match(suffixRe);
+    const suf = normalized.match(SUFFIX_PRICE_RE);
     if (suf) {
       rawNum = suf[1];
       rawCur = suf[2];
     } else {
-      const pre = normalized.match(prefixRe);
+      const pre = normalized.match(PREFIX_PRICE_RE);
       if (pre) {
         rawCur = pre[1];
         rawNum = pre[2];
@@ -215,11 +218,15 @@
 
   function formatEur(val, lang = 'en') {
     const n = Number(val) || 0;
-    return new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-IE', {
-      style: 'currency',
-      currency: 'EUR',
-      maximumFractionDigits: n % 1 === 0 ? 0 : 2
-    }).format(n);
+    const key = `${lang === 'de' ? 'de' : 'en'}_${n % 1 === 0 ? 0 : 2}`;
+    if (!EUR_FORMATTERS[key]) {
+      EUR_FORMATTERS[key] = new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-IE', {
+        style: 'currency',
+        currency: 'EUR',
+        maximumFractionDigits: n % 1 === 0 ? 0 : 2
+      });
+    }
+    return EUR_FORMATTERS[key].format(n);
   }
 
   function sendMessage(msg) {
@@ -468,19 +475,28 @@
     let routeVisible = initiallyVisible;
     let settingVisible = true;
     let activeModalCleanup = null;
+    let toastTimer = null;
+    let refreshSequence = 0;
 
     function dict() {
       return I18N[currentLang] || I18N.en;
     }
 
     function showToast(text, durationMs = 4200) {
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
       const existing = shadow.querySelector('.toast');
       if (existing) existing.remove();
       const toast = document.createElement('div');
       toast.className = 'toast';
       toast.textContent = text;
       shadow.appendChild(toast);
-      setTimeout(() => toast.remove(), durationMs);
+      toastTimer = setTimeout(() => {
+        toast.remove();
+        toastTimer = null;
+      }, durationMs);
     }
 
     function resolveEmptyHint() {
@@ -504,10 +520,14 @@
       const info = document.createElement('div');
       info.className = 'pill-info';
       info.title = d.openDashboardTitle;
-      info.innerHTML = `
-        <span class="pill-title">DAC7 Guard • ${platformName} (${currentStats.year})</span>
-        <span class="pill-metrics">${currentStats.reportableCount}/30 ${d.salesUnit} • ${formatEur(currentStats.reportableRevenue, currentLang)} / ${formatEur(2000, currentLang)}</span>
-      `;
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'pill-title';
+      titleSpan.textContent = `DAC7 Guard • ${platformName} (${currentStats.year})`;
+      const metricsSpan = document.createElement('span');
+      metricsSpan.className = 'pill-metrics';
+      metricsSpan.textContent = `${currentStats.reportableCount}/30 ${d.salesUnit} • ${formatEur(currentStats.reportableRevenue, currentLang)} / ${formatEur(2000, currentLang)}`;
+      info.appendChild(titleSpan);
+      info.appendChild(metricsSpan);
       info.addEventListener('click', () => {
         sendMessage({ type: 'DAC7_OPEN_DASHBOARD' });
       });
@@ -678,8 +698,13 @@
       });
 
       const form = backdrop.querySelector('form');
+      const saveBtn = backdrop.querySelector('.btn-save');
+      let submitting = false;
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (submitting) return;
+        submitting = true;
+        if (saveBtn) saveBtn.disabled = true;
         const fd = new FormData(form);
         const paymentMethod = String(fd.get('paymentMethod'));
         const payload = {
@@ -708,6 +733,8 @@
               : d.savedToast(currentStats.reportableCount, formatEur(currentStats.reportableRevenue, currentLang))
           );
         } else {
+          submitting = false;
+          if (saveBtn) saveBtn.disabled = false;
           showToast(d.saveError);
         }
       });
@@ -723,11 +750,13 @@
     }
 
     async function refresh() {
+      const seq = ++refreshSequence;
       const res = await sendMessage({
         type: 'DAC7_GET_SUMMARY',
         platform,
         year: new Date().getFullYear()
       });
+      if (seq !== refreshSequence) return null;
       if (res.ok) {
         currentStats = res.stats;
         if (res.settings) {
@@ -761,5 +790,5 @@
     };
   }
 
-  window.__DAC7_GUARD_WIDGET__ = { createWidget, parsePrice, extractPriceWithCurrency };
+  window.__DAC7_GUARD_WIDGET__ = Object.freeze({ createWidget, parsePrice, extractPriceWithCurrency });
 })();

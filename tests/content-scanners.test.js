@@ -188,6 +188,8 @@ test('extractPriceWithCurrency ignores model numbers & dates and converts PLN/GB
 
   // Bare number without currency must return null by default to prevent false matches
   assert.equal(extractPriceWithCurrency('iPhone 13 128GB'), null);
+  // Accented EU words starting with currency letters (e.g. Polish "królik") must not match "kr"
+  assert.equal(extractPriceWithCurrency('12 królik pluszowy'), null);
 });
 
 test('vinted.js scans Polish vinted.pl/my_orders/sold, converts PLN, and skips cancelled orders', () => {
@@ -195,10 +197,13 @@ test('vinted.js scans Polish vinted.pl/my_orders/sold, converts PLN, and skips c
 
   // Capture the onScanPage callback passed to createWidget
   let capturedOpts = null;
-  const origCreate = ctx.window.__DAC7_GUARD_WIDGET__.createWidget;
-  ctx.window.__DAC7_GUARD_WIDGET__.createWidget = (opts) => {
-    capturedOpts = opts;
-    return origCreate(opts);
+  const origGuard = ctx.window.__DAC7_GUARD_WIDGET__;
+  ctx.window.__DAC7_GUARD_WIDGET__ = {
+    ...origGuard,
+    createWidget: (opts) => {
+      capturedOpts = opts;
+      return origGuard.createWidget(opts);
+    }
   };
 
   // Build mock Polish Vinted sold order cards
@@ -238,10 +243,13 @@ test('ebay.js scans modern My eBay Sold fallback layout on ebay.pl and skips can
   const { ctx, body } = loadOverlay({ url: 'https://www.ebay.pl/mys/sold', uiLang: 'pl-PL' });
 
   let capturedOpts = null;
-  const origCreate = ctx.window.__DAC7_GUARD_WIDGET__.createWidget;
-  ctx.window.__DAC7_GUARD_WIDGET__.createWidget = (opts) => {
-    capturedOpts = opts;
-    return origCreate(opts);
+  const origGuard = ctx.window.__DAC7_GUARD_WIDGET__;
+  ctx.window.__DAC7_GUARD_WIDGET__ = {
+    ...origGuard,
+    createWidget: (opts) => {
+      capturedOpts = opts;
+      return origGuard.createWidget(opts);
+    }
   };
 
   const main = createMockElement('main');
@@ -300,16 +308,19 @@ test('vinted.js hides pill on homepage and shows it on SPA navigation to /my_ord
 
   let capturedOpts = null;
   const visibilityChanges = [];
-  const origCreate = ctx.window.__DAC7_GUARD_WIDGET__.createWidget;
-  ctx.window.__DAC7_GUARD_WIDGET__.createWidget = (opts) => {
-    capturedOpts = opts;
-    const w = origCreate(opts);
-    const origSetVisible = w.setVisible;
-    w.setVisible = (v) => {
-      visibilityChanges.push(v);
-      return origSetVisible(v);
-    };
-    return w;
+  const origGuard = ctx.window.__DAC7_GUARD_WIDGET__;
+  ctx.window.__DAC7_GUARD_WIDGET__ = {
+    ...origGuard,
+    createWidget: (opts) => {
+      capturedOpts = opts;
+      const w = origGuard.createWidget(opts);
+      const origSetVisible = w.setVisible;
+      w.setVisible = (v) => {
+        visibilityChanges.push(v);
+        return origSetVisible(v);
+      };
+      return w;
+    }
   };
 
   let popstateHandler = null;
