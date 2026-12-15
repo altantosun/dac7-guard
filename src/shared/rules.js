@@ -183,10 +183,19 @@ export function parseGermanPrice(input) {
  * Determines whether a sale counts toward DAC7 / PStTG platform reporting.
  */
 export function isSaleReportable(sale) {
+  if (!sale || typeof sale !== 'object') return true;
   if (typeof sale.reportable === 'boolean') return sale.reportable;
-  const method = PAYMENT_METHODS[sale.paymentMethod];
+  const method =
+    typeof sale.paymentMethod === 'string' &&
+    Object.prototype.hasOwnProperty.call(PAYMENT_METHODS, sale.paymentMethod)
+      ? PAYMENT_METHODS[sale.paymentMethod]
+      : null;
   if (method) return method.reportable;
-  const platform = PLATFORMS[sale.platform];
+  const platform =
+    typeof sale.platform === 'string' &&
+    Object.prototype.hasOwnProperty.call(PLATFORMS, sale.platform)
+      ? PLATFORMS[sale.platform]
+      : null;
   return platform ? platform.defaultReportable : true;
 }
 
@@ -216,31 +225,32 @@ export function calculatePlatformStats(sales, year, platformId, warningRatio = D
   const yearSales = filterSalesByYear(sales, year).filter((s) => s.platform === platformId);
 
   let reportableCount = 0;
-  let reportableRevenue = 0;
+  let reportableRevenueCents = 0;
   let nonReportableCount = 0;
-  let nonReportableRevenue = 0;
+  let nonReportableRevenueCents = 0;
 
   for (const sale of yearSales) {
-    const price = Number(sale.sellPrice) || 0;
+    const raw = Number(sale.sellPrice);
+    const cents = Number.isFinite(raw) && raw > 0 ? Math.round(raw * 100) : 0;
     if (isSaleReportable(sale)) {
       reportableCount += 1;
-      reportableRevenue += price;
+      reportableRevenueCents += cents;
     } else {
       nonReportableCount += 1;
-      nonReportableRevenue += price;
+      nonReportableRevenueCents += cents;
     }
   }
 
-  reportableRevenue = Math.round(reportableRevenue * 100) / 100;
-  nonReportableRevenue = Math.round(nonReportableRevenue * 100) / 100;
+  const reportableRevenue = reportableRevenueCents / 100;
+  const nonReportableRevenue = nonReportableRevenueCents / 100;
 
   const txRatio = reportableCount / DAC7_MAX_TRANSACTIONS;
-  const revenueRatio = reportableRevenue / DAC7_MAX_REVENUE_EUR;
+  const revenueRatio = reportableRevenueCents / (DAC7_MAX_REVENUE_EUR * 100);
   const maxRatio = Math.max(txRatio, revenueRatio);
 
   let status = 'ok';
   // PStTG § 4 Abs. 5 Satz 4 Nr. 1: >= 30 Transaktionen ODER > 2.000 € Vergütung
-  if (reportableCount >= DAC7_MAX_TRANSACTIONS || reportableRevenue > DAC7_MAX_REVENUE_EUR) {
+  if (reportableCount >= DAC7_MAX_TRANSACTIONS || reportableRevenueCents > DAC7_MAX_REVENUE_EUR * 100) {
     status = 'exceeded';
   } else if (maxRatio >= safeWarnRatio) {
     status = 'warning';
@@ -254,11 +264,11 @@ export function calculatePlatformStats(sales, year, platformId, warningRatio = D
     nonReportableCount,
     nonReportableRevenue,
     totalCount: reportableCount + nonReportableCount,
-    totalRevenue: Math.round((reportableRevenue + nonReportableRevenue) * 100) / 100,
+    totalRevenue: (reportableRevenueCents + nonReportableRevenueCents) / 100,
     txProgressPct: Math.min(100, Math.round(txRatio * 100)),
     revenueProgressPct: Math.min(100, Math.round(revenueRatio * 100)),
     remainingTx: Math.max(0, DAC7_MAX_TRANSACTIONS - reportableCount),
-    remainingRevenue: Math.max(0, Math.round((DAC7_MAX_REVENUE_EUR - reportableRevenue) * 100) / 100),
+    remainingRevenue: Math.max(0, (DAC7_MAX_REVENUE_EUR * 100 - reportableRevenueCents) / 100),
     status
   };
 }
@@ -327,17 +337,28 @@ export function calculateTaxSummary(sales, year, warningRatio = DEFAULT_WARNING_
   };
 }
 
+const EUR_INT_FMT = new Intl.NumberFormat('de-DE', {
+  style: 'currency',
+  currency: 'EUR',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0
+});
+
+const EUR_DEC_FMT = new Intl.NumberFormat('de-DE', {
+  style: 'currency',
+  currency: 'EUR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
 /**
  * Formats EUR currency in German locale.
  */
 export function formatEur(amount) {
-  const num = Number(amount) || 0;
-  return new Intl.NumberFormat('de-DE', {
-    style: 'currency',
-    currency: 'EUR',
-    minimumFractionDigits: num % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2
-  }).format(num);
+  const raw = Number(amount);
+  const rounded = Number.isFinite(raw) ? Math.round(raw * 100) / 100 : 0;
+  const safe = Object.is(rounded, -0) ? 0 : rounded;
+  return safe % 1 === 0 ? EUR_INT_FMT.format(safe) : EUR_DEC_FMT.format(safe);
 }
 
 /**

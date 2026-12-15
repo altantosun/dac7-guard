@@ -22,21 +22,44 @@ function generateId() {
   return `sale_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function hasOwn(obj, key) {
+  return obj !== null && obj !== undefined && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function isValidIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function sanitizeHttpUrl(raw) {
-  if (!raw) return null;
-  const trimmed = String(raw).trim().slice(0, 500);
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return null;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500 || !/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+      return null;
+    }
+    if (parsed.username || parsed.password || parsed.href.length > 500) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
 }
 
 export function normalizeSale(rawInput) {
   const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  const platform = PLATFORMS[input.platform] ? input.platform : 'kleinanzeigen';
-  const paymentMethod = PAYMENT_METHODS[input.paymentMethod]
-    ? input.paymentMethod
-    : PLATFORMS[platform]?.defaultReportable
-      ? 'platform'
-      : 'cash';
+  const platform =
+    typeof input.platform === 'string' && hasOwn(PLATFORMS, input.platform)
+      ? input.platform
+      : 'kleinanzeigen';
+  const paymentMethod =
+    typeof input.paymentMethod === 'string' && hasOwn(PAYMENT_METHODS, input.paymentMethod)
+      ? input.paymentMethod
+      : PLATFORMS[platform]?.defaultReportable
+        ? 'platform'
+        : 'cash';
 
   const reportable =
     typeof input.reportable === 'boolean'
@@ -61,7 +84,7 @@ export function normalizeSale(rawInput) {
     externalId: input.externalId ? String(input.externalId).trim().slice(0, 100) : null,
     platform,
     title: String(input.title || 'Unbenannter Artikel').trim().slice(0, 180) || 'Unbenannter Artikel',
-    date: /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || '')) ? String(input.date) : getTodayIso(),
+    date: isValidIsoDate(input.date) ? input.date : getTodayIso(),
     sellPrice,
     buyPrice,
     paymentMethod,
@@ -137,7 +160,18 @@ export async function updateSale(id, patch) {
   const idx = sales.findIndex((s) => s.id === id);
   if (idx === -1) return null;
 
-  const updated = normalizeSale({ ...sales[idx], ...patch, id });
+  const current = sales[idx];
+  const changes = patch && typeof patch === 'object' ? { ...patch } : {};
+  const candidate = { ...current, ...changes, id: current.id, createdAt: current.createdAt };
+  if (
+    hasOwn(changes, 'paymentMethod') &&
+    changes.paymentMethod !== current.paymentMethod &&
+    !hasOwn(changes, 'reportable')
+  ) {
+    delete candidate.reportable;
+  }
+
+  const updated = normalizeSale(candidate);
   sales[idx] = updated;
   await saveSales(sales);
   return updated;

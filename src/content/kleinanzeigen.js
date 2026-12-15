@@ -58,14 +58,22 @@
   function scanVisibleOrders(lang = 'de') {
     const results = [];
     const seen = new Set();
+    const excludedRe =
+      /(?:^|[^\p{L}\p{N}])(?:unbezahlt|offen|ausstehend|storniert\p{L}*|abgebrochen|abgelehnt|zur[üu]ckerstatt\p{L}*|retourniert|reserviert|gel[öo]scht|entwurf|pending|unpaid|cancelled|canceled|refund\p{L}*|reserved|deleted|gekauft|mein\s+kauf|bought|purchased)(?=$|[^\p{L}\p{N}])/iu;
 
     // Scan order/transaction cards on "Meine Aufträge" / "Sicher bezahlen" or "Meine Anzeigen"
-    const cards = document.querySelectorAll(
-      '[data-adid], article.aditem, .manageaditem, [data-testid*="order"], [class*="order-item"]'
+    const candidates = Array.from(
+      document.querySelectorAll(
+        '[data-adid], article.aditem, .manageaditem, [data-testid*="order"], [class*="order-item"]'
+      )
+    );
+    const cards = candidates.filter(
+      (el) => !candidates.some((other) => other !== el && el.contains(other))
     );
 
     cards.forEach((card) => {
       const text = (card.textContent || '').replace(/\s+/g, ' ');
+      if (excludedRe.test(text)) return;
       const isCompletedOrder =
         path.includes('auftraege') ||
         path.includes('bezahlfunktion') ||
@@ -125,7 +133,7 @@
     document.addEventListener(
       'click',
       (event) => {
-        if (!captureDeleteEnabled) return;
+        if (!captureDeleteEnabled || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         const target = event.target instanceof Element ? event.target.closest('button, a') : null;
         if (!target) return;
 

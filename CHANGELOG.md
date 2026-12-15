@@ -2,6 +2,15 @@
 
 All notable changes to **DAC7 Guard** will be documented in this file.
 
+## [0.2.3] - 2026-12-15
+
+### Added & Hardened (Round-2 5x MoA Council Audit)
+- **Real Chrome MV3 E2E Suite (`npm run test:chrome`)**: Zero-dependency real Chromium/Chrome CDP test runner loading the unpacked MV3 extension and verifying real Service Worker boot, Popup UI Quick-Add, Dashboard live sync, DE/EN i18n toggle, search/filter, inline edit, and live toolbar badge transitions (`85%` → `DAC7`) with zero uncaught exceptions.
+- **Integer-cents DAC7 arithmetic (`rules.js`)**: Eliminated floating-point drift when summing sales near the `2.000,00 €` limit, cached `Intl.NumberFormat` formatters, and `hasOwn` prototype-key guards.
+- **Calendar-date & URL hardening (`storage.js`)**: Validates real calendar dates (rejects e.g. `2026-02-31`), strips credentialed URLs, and recalculates `reportable` when `paymentMethod` changes in `updateSale()`.
+- **CSV & JSON hardening (`export.js`)**: Blocks Unicode fullwidth/control-char CSV formula-injection bypasses, strips UTF-8 BOM on JSON import, sanitizes download filenames.
+- **Kleinanzeigen & Popup hardening**: Excludes cancelled/unpaid/buyer cards in Kleinanzeigen scans, guards delete-click interception with modifier checks, switches Popup year on backdated Quick-Add, and eliminates `innerHTML` in recent sales rendering.
+
 ## [0.2.2] - 2026-12-15
 
 ### Fixed & Hardened

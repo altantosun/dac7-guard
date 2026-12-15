@@ -4,10 +4,14 @@
 
 import { PAYMENT_METHODS, PLATFORMS, filterSalesByYear, isSaleReportable } from './rules.js';
 
+function hasOwn(obj, key) {
+  return obj !== null && obj !== undefined && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
 function escapeCsvCell(value, { isNumeric = false } = {}) {
   let str = value === null || value === undefined ? '' : String(value);
-  // Prevent CSV formula injection (DDE / Excel) on non-numeric text cells, even with leading spaces
-  if (!isNumeric && /^\s*[=+\-@\t\r]/.test(str)) {
+  // Prevent CSV formula injection (DDE / Excel), including leading Unicode control/format chars & fullwidth signs
+  if (!isNumeric && /^[\s\p{Cc}\p{Cf}]*[=+\-@\t\r\n＝＋－＠]/u.test(str)) {
     str = `'${str}`;
   }
   if (/[;"\r\n]/.test(str)) {
@@ -53,8 +57,12 @@ export function buildCsv(sales, year = null) {
     const buy = hasBuy ? Number(sale.buyPrice) : null;
     const diff = buy !== null ? sell - buy : null;
 
-    const platformLabel = PLATFORMS[sale.platform]?.name || sale.platform || '';
-    const paymentLabel = PAYMENT_METHODS[sale.paymentMethod]?.label || sale.paymentMethod || '';
+    const platformLabel = hasOwn(PLATFORMS, sale.platform)
+      ? PLATFORMS[sale.platform].name
+      : sale.platform || '';
+    const paymentLabel = hasOwn(PAYMENT_METHODS, sale.paymentMethod)
+      ? PAYMENT_METHODS[sale.paymentMethod].label
+      : sale.paymentMethod || '';
     const reportable = isSaleReportable(sale) ? 'Ja' : 'Nein';
 
     const cols = [
@@ -100,9 +108,12 @@ export function buildJsonBackup(sales, settings = {}) {
  * Parses and validates a JSON backup payload.
  */
 export function parseJsonBackup(jsonText) {
+  if (typeof jsonText !== 'string' || !jsonText.trim()) {
+    throw new Error('Ungültige JSON-Datei.');
+  }
   let parsed;
   try {
-    parsed = JSON.parse(jsonText);
+    parsed = JSON.parse(jsonText.replace(/^\uFEFF/, ''));
   } catch {
     throw new Error('Ungültige JSON-Datei.');
   }
@@ -120,13 +131,20 @@ export function parseJsonBackup(jsonText) {
  * Triggers a browser file download (used in popup/dashboard).
  */
 export function triggerDownload(content, filename, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
+  const safeFilename =
+    String(filename || 'download').replace(/[\u0000-\u001F\u007F<>:"/\\|?*]/g, '_').trim() ||
+    'download';
+  const blob = new Blob([content ?? ''], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    a.href = url;
+    a.download = safeFilename;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+  } finally {
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }

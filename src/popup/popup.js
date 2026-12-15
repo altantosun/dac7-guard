@@ -137,21 +137,36 @@ function render() {
       const li = document.createElement('li');
       li.className = 'recent-item';
       const repLabel = isSaleReportable(sale) ? 'DAC7' : t('privateLabel', lang);
-      li.innerHTML = `
-        <div class="meta">
-          <div class="title"></div>
-          <div class="subline">${sale.date} • ${repLabel}</div>
-        </div>
-        <div class="right">
-          <span class="price">${formatEur(sale.sellPrice)}</span>
-          <button class="del-btn" title="${t('deleteItemTitle', lang)}">×</button>
-        </div>
-      `;
-      li.querySelector('.title').textContent = sale.title;
-      li.querySelector('.del-btn').addEventListener('click', async () => {
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const titleDiv = document.createElement('div');
+      titleDiv.className = 'title';
+      titleDiv.textContent = sale.title;
+      const subline = document.createElement('div');
+      subline.className = 'subline';
+      subline.textContent = `${sale.date} • ${repLabel}`;
+      meta.appendChild(titleDiv);
+      meta.appendChild(subline);
+
+      const right = document.createElement('div');
+      right.className = 'right';
+      const priceSpan = document.createElement('span');
+      priceSpan.className = 'price';
+      priceSpan.textContent = formatEur(sale.sellPrice);
+      const delBtn = document.createElement('button');
+      delBtn.className = 'del-btn';
+      delBtn.title = t('deleteItemTitle', lang);
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', async () => {
         state.sales = await deleteSale(sale.id);
         render();
       });
+      right.appendChild(priceSpan);
+      right.appendChild(delBtn);
+
+      li.appendChild(meta);
+      li.appendChild(right);
       els.recentList.appendChild(li);
     }
   }
@@ -186,31 +201,41 @@ async function init() {
     els.toggleAddBtn.classList.remove('hidden');
   });
 
+  let isSubmitting = false;
   els.quickAddForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(els.quickAddForm);
-    const paymentMethod = String(fd.get('paymentMethod'));
-    const res = await addSale({
-      platform: state.platform,
-      title: String(fd.get('title')).trim(),
-      sellPrice: Number.parseFloat(String(fd.get('sellPrice'))) || 0,
-      buyPrice: fd.get('buyPrice') ? Number.parseFloat(String(fd.get('buyPrice'))) : null,
-      date: String(fd.get('date')) || getTodayIso(),
-      paymentMethod,
-      reportable: paymentMethod === 'platform',
-      isEverydayItem: fd.get('isEverydayItem') === 'on',
-      heldUnderOneYear: fd.get('heldUnderOneYear') === 'on'
-    });
-    state.sales = res.sales;
-    els.quickAddForm.reset();
-    els.quickAddForm.querySelector('input[name="date"]').value = getTodayIso();
-    els.quickAddForm.querySelector('input[name="isEverydayItem"]').checked = true;
-    els.quickAddForm.querySelector('select[name="paymentMethod"]').value =
-      PLATFORMS[state.platform]?.defaultReportable ? 'platform' : 'cash';
-    els.quickAddForm.classList.add('hidden');
-    els.toggleAddBtn.classList.remove('hidden');
-    populateYears();
-    render();
+    if (isSubmitting) return;
+    isSubmitting = true;
+    try {
+      const fd = new FormData(els.quickAddForm);
+      const paymentMethod = String(fd.get('paymentMethod'));
+      const dateStr = String(fd.get('date')) || getTodayIso();
+      const res = await addSale({
+        platform: state.platform,
+        title: String(fd.get('title')).trim(),
+        sellPrice: Number.parseFloat(String(fd.get('sellPrice'))) || 0,
+        buyPrice: fd.get('buyPrice') ? Number.parseFloat(String(fd.get('buyPrice'))) : null,
+        date: dateStr,
+        paymentMethod,
+        reportable: paymentMethod === 'platform',
+        isEverydayItem: fd.get('isEverydayItem') === 'on',
+        heldUnderOneYear: fd.get('heldUnderOneYear') === 'on'
+      });
+      state.sales = res.sales;
+      const saleYear = Number(String(res.sale?.date || dateStr).slice(0, 4));
+      if (Number.isInteger(saleYear) && saleYear >= 2020) state.year = saleYear;
+      els.quickAddForm.reset();
+      els.quickAddForm.querySelector('input[name="date"]').value = getTodayIso();
+      els.quickAddForm.querySelector('input[name="isEverydayItem"]').checked = true;
+      els.quickAddForm.querySelector('select[name="paymentMethod"]').value =
+        PLATFORMS[state.platform]?.defaultReportable ? 'platform' : 'cash';
+      els.quickAddForm.classList.add('hidden');
+      els.toggleAddBtn.classList.remove('hidden');
+      populateYears();
+      render();
+    } finally {
+      isSubmitting = false;
+    }
   });
 
   els.csvExportBtn.addEventListener('click', () => {
