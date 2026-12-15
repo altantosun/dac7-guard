@@ -2,12 +2,13 @@ import {
   DAC7_MAX_REVENUE_EUR,
   DAC7_MAX_TRANSACTIONS,
   ESTG_PROFIT_EXEMPTION_EUR,
-  PAYMENT_METHODS,
   PLATFORMS,
   calculatePlatformStats,
   calculateTaxSummary,
   filterSalesByYear,
   formatEur,
+  getPaymentMethodLabel,
+  getPlatformDisplayName,
   getTodayIso,
   isSaleReportable
 } from '../shared/rules.js';
@@ -86,17 +87,23 @@ function statusLabel(status, lang) {
   return t('okShort', lang);
 }
 
+function currentLang() {
+  return detectLocale(state.settings?.language || 'auto');
+}
+
 function populatePlatformSelects(lang = 'de') {
   const prevFilter = els.platformFilter.value || 'all';
   const optionsHtml = Object.values(PLATFORMS)
-    .map((p) => `<option value="${p.id}">${p.name}</option>`)
+    .map((p) => `<option value="${p.id}">${getPlatformDisplayName(p.id, lang)}</option>`)
     .join('');
 
   els.platformFilter.innerHTML = `<option value="all">${t('allPlatforms', lang)}</option>${optionsHtml}`;
   els.platformFilter.value = prevFilter;
   const addPlatformSelect = els.addForm.querySelector('select[name="platform"]');
-  if (addPlatformSelect && addPlatformSelect.options.length !== Object.keys(PLATFORMS).length) {
+  if (addPlatformSelect) {
+    const prevAdd = addPlatformSelect.value || 'kleinanzeigen';
     addPlatformSelect.innerHTML = optionsHtml;
+    addPlatformSelect.value = PLATFORMS[prevAdd] ? prevAdd : 'kleinanzeigen';
   }
 }
 
@@ -126,7 +133,7 @@ function renderPlatformCards(lang) {
 
     card.innerHTML = `
       <div class="p-head">
-        <h3>${p.name}</h3>
+        <h3>${getPlatformDisplayName(p.id, lang)}</h3>
         <span class="badge ${stats.status}">${statusLabel(stats.status, lang)}</span>
       </div>
       <div>
@@ -201,8 +208,8 @@ function renderTable(lang) {
     const hasBuy = sale.buyPrice !== null && sale.buyPrice !== undefined;
     const diff = hasBuy ? Number(sale.sellPrice) - Number(sale.buyPrice) : null;
     const reportable = isSaleReportable(sale);
-    const pName = PLATFORMS[sale.platform]?.name || sale.platform;
-    const pmName = PAYMENT_METHODS[sale.paymentMethod]?.label || sale.paymentMethod;
+    const pName = getPlatformDisplayName(sale.platform, lang);
+    const pmName = getPaymentMethodLabel(sale.paymentMethod, lang);
 
     tr.innerHTML = `
       <td style="white-space:nowrap;">${sale.date}</td>
@@ -273,7 +280,7 @@ function resetAddForm() {
     pm.value = plat.value === 'kleinanzeigen' ? 'cash' : 'platform';
   }
   const submitBtn = els.addForm.querySelector('button[type="submit"]');
-  if (submitBtn) submitBtn.textContent = 'Verkauf speichern';
+  if (submitBtn) submitBtn.textContent = t('saveSale', currentLang());
   els.addForm.classList.add('hidden');
 }
 
@@ -290,7 +297,7 @@ function openEditForm(sale) {
   els.addForm.querySelector('input[name="isEverydayItem"]').checked = sale.isEverydayItem !== false;
   els.addForm.querySelector('input[name="heldUnderOneYear"]').checked = Boolean(sale.heldUnderOneYear);
   const submitBtn = els.addForm.querySelector('button[type="submit"]');
-  if (submitBtn) submitBtn.textContent = 'Änderungen speichern';
+  if (submitBtn) submitBtn.textContent = t('saveChanges', currentLang());
   els.addForm.classList.remove('hidden');
   els.addForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -336,12 +343,12 @@ async function init() {
 
   els.searchInput.addEventListener('input', () => {
     state.search = els.searchInput.value.trim();
-    renderTable();
+    renderTable(currentLang());
   });
 
   els.platformFilter.addEventListener('change', () => {
     state.platformFilter = els.platformFilter.value;
-    renderTable();
+    renderTable(currentLang());
   });
 
   els.addNewBtn.addEventListener('click', () => {
@@ -416,15 +423,16 @@ async function init() {
   els.jsonExportBtn.addEventListener('click', () => {
     const json = buildJsonBackup(state.sales, state.settings);
     triggerDownload(json, `dac7-guard-backup-${getTodayIso()}.json`, 'application/json');
-    showMsg('JSON-Backup heruntergeladen.');
+    showMsg(t('backupDownloaded', currentLang()));
   });
 
   els.jsonImportInput.addEventListener('change', async () => {
     const file = els.jsonImportInput.files?.[0];
     if (!file) return;
+    const lang = currentLang();
     try {
       if (file.size > 5 * 1024 * 1024) {
-        throw new Error('Datei ist größer als 5 MB.');
+        throw new Error(t('fileTooLarge', lang));
       }
       const text = await file.text();
       const { sales } = parseJsonBackup(text);
@@ -432,20 +440,25 @@ async function init() {
       state.sales = await getSales();
       populateYears();
       render();
-      showMsg(`${addedCount} Verkäufe erfolgreich importiert.`);
+      showMsg(
+        lang === 'en'
+          ? `${addedCount} sales imported successfully.`
+          : `${addedCount} Verkäufe erfolgreich importiert.`
+      );
     } catch (err) {
-      showMsg(`Import fehlgeschlagen: ${err.message}`);
+      showMsg(lang === 'en' ? `Import failed: ${err.message}` : `Import fehlgeschlagen: ${err.message}`);
     } finally {
       els.jsonImportInput.value = '';
     }
   });
 
   els.clearAllBtn.addEventListener('click', async () => {
-    if (!window.confirm('Wirklich alle gespeicherten Verkäufe unwiderruflich löschen?')) return;
+    const lang = currentLang();
+    if (!window.confirm(t('clearAllConfirm', lang))) return;
     await clearAllSales();
     state.sales = [];
     render();
-    showMsg('Alle lokalen Daten gelöscht.');
+    showMsg(t('allDataCleared', lang));
   });
 
   chrome.storage.onChanged.addListener(async () => {

@@ -14,79 +14,128 @@ export const PLATFORMS = {
     name: 'Kleinanzeigen',
     color: '#86b817',
     defaultReportable: false,
-    hint: 'Bei Kleinanzeigen sind i. d. R. nur „Sicher bezahlen“ / „Direkt kaufen“-Transaktionen DAC7-meldepflichtig.'
+    hint: 'Bei Kleinanzeigen sind i. d. R. nur „Sicher bezahlen“ / „Direkt kaufen“-Transaktionen DAC7-meldepflichtig.',
+    hintEn: 'On Kleinanzeigen, usually only "Sicher bezahlen" / platform-paid sales count toward EU DAC7 limits.'
   },
   ebay: {
     id: 'ebay',
     name: 'eBay',
     color: '#e53238',
     defaultReportable: true,
-    hint: 'eBay wickelt Zahlungen über das eigene System ab – alle Verkäufe zählen zur DAC7-Grenze.'
+    hint: 'eBay wickelt Zahlungen über das eigene System ab – alle Verkäufe zählen zur DAC7-Grenze.',
+    hintEn: 'eBay processes payments through its own system – all completed sales count toward the EU DAC7 limit (30 sales or > €2,000).'
   },
   vinted: {
     id: 'vinted',
     name: 'Vinted',
     color: '#007782',
     defaultReportable: true,
-    hint: 'Verkäufe über das Vinted-System zählen zur DAC7-Grenze (30 Verkäufe oder > 2.000 €).'
+    hint: 'Verkäufe über das Vinted-System zählen zur DAC7-Grenze (30 Verkäufe oder > 2.000 €).',
+    hintEn: 'Sales processed via Vinted count toward the EU DAC7 reporting limit (30 sales or > €2,000 per calendar year).'
   },
   willhaben: {
     id: 'willhaben',
     name: 'Willhaben',
     color: '#009fe3',
     defaultReportable: false,
-    hint: 'Bei Willhaben (AT) zählen i. d. R. nur PayLivery-Transaktionen zur DPMG / DAC7-Meldegrenze.'
+    hint: 'Bei Willhaben (AT) zählen i. d. R. nur PayLivery-Transaktionen zur DPMG / DAC7-Meldegrenze.',
+    hintEn: 'On Willhaben (AT), usually only PayLivery transactions count toward the EU DAC7 / DPMG reporting limit.'
   },
   leboncoin: {
     id: 'leboncoin',
     name: 'Leboncoin',
     color: '#ff6e14',
     defaultReportable: false,
-    hint: 'On Leboncoin (FR), online payments (Paiement sécurisé) count toward EU DAC7 reporting.'
+    hint: 'Bei Leboncoin (FR) zählen Online-Zahlungen (Paiement sécurisé) zur EU-DAC7-Meldegrenze.',
+    hintEn: 'On Leboncoin (FR), online payments (Paiement sécurisé) count toward EU DAC7 reporting.'
   },
   marktplaats: {
     id: 'marktplaats',
     name: 'Marktplaats',
     color: '#f59e0b',
     defaultReportable: false,
-    hint: 'On Marktplaats (NL) & 2dehands (BE), platform payment requests count toward EU DAC7.'
+    hint: 'Bei Marktplaats (NL) & 2dehands (BE) zählen Plattform-Zahlungen zur EU-DAC7-Grenze.',
+    hintEn: 'On Marktplaats (NL) & 2dehands (BE), platform payment requests count toward EU DAC7.'
   },
   wallapop: {
     id: 'wallapop',
     name: 'Wallapop',
     color: '#13c1ac',
     defaultReportable: true,
-    hint: 'Wallapop Shipping transactions count toward the EU DAC7 reporting limit.'
+    hint: 'Wallapop-Shipping-Transaktionen zählen zur EU-DAC7-Meldegrenze.',
+    hintEn: 'Wallapop Shipping transactions count toward the EU DAC7 reporting limit.'
   },
   subito: {
     id: 'subito',
     name: 'Subito.it',
     color: '#f9423a',
     defaultReportable: false,
-    hint: 'On Subito.it (IT), TuttoSubito transactions count toward the EU DAC7 reporting limit.'
+    hint: 'Bei Subito.it (IT) zählen TuttoSubito-Transaktionen zur EU-DAC7-Meldegrenze.',
+    hintEn: 'On Subito.it (IT), TuttoSubito transactions count toward the EU DAC7 reporting limit.'
   },
   etsy: {
     id: 'etsy',
     name: 'Etsy',
     color: '#f1641e',
     defaultReportable: true,
-    hint: 'All Etsy orders are processed via the platform and count toward EU DAC7 limits.'
+    hint: 'Alle Etsy-Bestellungen laufen über die Plattform und zählen zur EU-DAC7-Grenze.',
+    hintEn: 'All Etsy orders are processed via the platform and count toward EU DAC7 limits.'
   },
   other: {
     id: 'other',
     name: 'Sonstige',
+    nameEn: 'Other',
     color: '#6366f1',
     defaultReportable: true,
-    hint: 'Weitere Plattformen (z. B. momox, rebuy, Vestiaire Collective, Depop, OLX).'
+    hint: 'Weitere Plattformen (z. B. momox, rebuy, Vestiaire Collective, Depop, OLX).',
+    hintEn: 'Other EU platforms (e.g. OLX, Allegro Lokalnie, Vestiaire Collective, Depop, rebuy).'
   }
 };
 
+export function getPlatformHint(platformId, lang = 'de') {
+  const meta = PLATFORMS[platformId];
+  if (!meta) return '';
+  return lang === 'en' ? meta.hintEn || meta.hint : meta.hint;
+}
+
+export function getPlatformDisplayName(platformId, lang = 'de') {
+  const meta = PLATFORMS[platformId];
+  if (!meta) return platformId;
+  return lang === 'en' && meta.nameEn ? meta.nameEn : meta.name;
+}
+
 export const PAYMENT_METHODS = {
-  platform: { id: 'platform', label: 'Plattform-System / Sicher bezahlen', reportable: true },
-  cash: { id: 'cash', label: 'Barzahlung bei Abholung', reportable: false },
-  paypal_friends: { id: 'paypal_friends', label: 'PayPal (privat)', reportable: false },
-  bank_transfer: { id: 'bank_transfer', label: 'Banküberweisung', reportable: false }
+  platform: {
+    id: 'platform',
+    label: 'Plattform-System / Sicher bezahlen',
+    labelEn: 'Platform payment (DAC7)',
+    reportable: true
+  },
+  cash: {
+    id: 'cash',
+    label: 'Barzahlung bei Abholung',
+    labelEn: 'Cash pickup',
+    reportable: false
+  },
+  paypal_friends: {
+    id: 'paypal_friends',
+    label: 'PayPal (privat)',
+    labelEn: 'PayPal (private)',
+    reportable: false
+  },
+  bank_transfer: {
+    id: 'bank_transfer',
+    label: 'Banküberweisung',
+    labelEn: 'Bank transfer',
+    reportable: false
+  }
 };
+
+export function getPaymentMethodLabel(methodId, lang = 'de') {
+  const meta = PAYMENT_METHODS[methodId];
+  if (!meta) return methodId || '';
+  return lang === 'en' && meta.labelEn ? meta.labelEn : meta.label;
+}
 
 /**
  * Parses EU price strings like "1.250,50 € VB", "1 250,50 €", "45 €", "19.99 EUR", "VB", "Zu verschenken", "Gratuit", "Free".

@@ -1,6 +1,6 @@
 {
   "name": "dac7-guard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "100% local, zero-dependency open-source Chrome Extension (Manifest V3) to track EU DAC7 marketplace reporting limits (30 sales / > €2,000) across Kleinanzeigen, eBay, Vinted & more.",
   "type": "module",
   "license": "MIT",

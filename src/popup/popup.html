@@ -70,31 +70,31 @@
       <section class="card compact">
         <button id="toggleAddBtn" class="btn-primary full">+ Verkauf schnell erfassen</button>
         <form id="quickAddForm" class="quick-form hidden">
-          <input type="text" name="title" required placeholder="Artikel (z. B. Nintendo Switch)" />
+          <input type="text" name="title" required placeholder="Artikel (z. B. Nintendo Switch)" data-i18n-placeholder="titlePlaceholder" />
           <div class="grid-2">
-            <input type="number" name="sellPrice" step="0.01" min="0" required placeholder="Verkaufspreis (€)" />
-            <input type="number" name="buyPrice" step="0.01" min="0" placeholder="EK damals (€, opt.)" />
+            <input type="number" name="sellPrice" step="0.01" min="0" required placeholder="Verkaufspreis (€)" data-i18n-placeholder="sellPricePlaceholder" />
+            <input type="number" name="buyPrice" step="0.01" min="0" placeholder="EK damals (€, opt.)" data-i18n-placeholder="buyPricePlaceholder" />
           </div>
           <div class="grid-2">
             <input type="date" name="date" required />
             <select name="paymentMethod">
-              <option value="platform">Sicher bezahlen / Plattform</option>
-              <option value="cash">Barzahlung (privat)</option>
-              <option value="paypal_friends">PayPal (privat)</option>
-              <option value="bank_transfer">Überweisung (privat)</option>
+              <option value="platform" data-i18n="pmPlatformShort">Sicher bezahlen / Plattform</option>
+              <option value="cash" data-i18n="pmCashShort">Barzahlung (privat)</option>
+              <option value="paypal_friends" data-i18n="pmPaypalShort">PayPal (privat)</option>
+              <option value="bank_transfer" data-i18n="pmBankShort">Überweisung (privat)</option>
             </select>
           </div>
           <label class="check">
             <input type="checkbox" name="isEverydayItem" checked />
-            Gebrauchter Alltagsgegenstand / Hausrat
+            <span data-i18n="everydayShort">Gebrauchter Alltagsgegenstand / Hausrat</span>
           </label>
           <label class="check">
             <input type="checkbox" name="heldUnderOneYear" />
-            Weniger als 1 Jahr besessen
+            <span data-i18n="shortTermShort">Weniger als 1 Jahr besessen</span>
           </label>
           <div class="form-actions">
-            <button type="button" id="cancelAddBtn" class="btn-ghost">Abbrechen</button>
-            <button type="submit" class="btn-primary">Speichern</button>
+            <button type="button" id="cancelAddBtn" class="btn-ghost" data-i18n="cancel">Abbrechen</button>
+            <button type="submit" class="btn-primary" data-i18n="save">Speichern</button>
           </div>
         </form>
       </section>

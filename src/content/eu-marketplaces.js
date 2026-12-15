@@ -76,7 +76,7 @@
 
     return {
       title: titleEl ? titleEl.textContent.replace(/\s+/g, ' ').trim().slice(0, 160) : '',
-      sellPrice: priceEl ? window.__DAC7_GUARD_WIDGET__.parsePrice(priceEl.textContent) : '',
+      sellPrice: priceEl ? priceEl.textContent.trim() : '',
       externalId: idMatch ? idMatch[1] : null,
       paymentMethod: cfg.defaultPaymentMethod
     };

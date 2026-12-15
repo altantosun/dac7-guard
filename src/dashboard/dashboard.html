@@ -60,7 +60,7 @@
         <div class="section-head">
           <h2 data-i18n="recordedSales">Erfasste Verkäufe</h2>
           <div class="table-controls no-print">
-            <input type="search" id="searchInput" placeholder="Artikel oder Notiz suchen…" />
+            <input type="search" id="searchInput" placeholder="Artikel oder Notiz suchen…" data-i18n-placeholder="searchPlaceholder" />
             <select id="platformFilter">
               <option value="all">Alle Plattformen</option>
               <option value="kleinanzeigen">Kleinanzeigen</option>
@@ -68,7 +68,7 @@
               <option value="vinted">Vinted</option>
               <option value="other">Sonstige</option>
             </select>
-            <button id="addNewBtn" class="btn btn-primary">+ Verkauf</button>
+            <button id="addNewBtn" class="btn btn-primary" data-i18n="addBtnShort">+ Verkauf</button>
           </div>
         </div>
 
@@ -76,7 +76,7 @@
         <form id="addForm" class="add-panel hidden no-print">
           <div class="form-grid">
             <label>
-              Plattform
+              <span data-i18n="formPlatform">Plattform</span>
               <select name="platform">
                 <option value="kleinanzeigen">Kleinanzeigen</option>
                 <option value="ebay">eBay</option>
@@ -85,48 +85,48 @@
               </select>
             </label>
             <label>
-              Artikelbezeichnung
-              <input type="text" name="title" required placeholder="z. B. Sony WH-1000XM4" />
+              <span data-i18n="formTitle">Artikelbezeichnung</span>
+              <input type="text" name="title" required placeholder="z. B. Sony WH-1000XM4" data-i18n-placeholder="formTitlePlaceholder" />
             </label>
             <label>
-              Datum
+              <span data-i18n="formDate">Datum</span>
               <input type="date" name="date" required />
             </label>
             <label>
-              Verkaufspreis (€)
+              <span data-i18n="formSellPrice">Verkaufspreis (€)</span>
               <input type="number" name="sellPrice" step="0.01" min="0" required />
             </label>
             <label>
-              Einkaufspreis damals (€)
-              <input type="number" name="buyPrice" step="0.01" min="0" placeholder="optional" />
+              <span data-i18n="formBuyPrice">Einkaufspreis damals (€)</span>
+              <input type="number" name="buyPrice" step="0.01" min="0" placeholder="optional" data-i18n-placeholder="optionalPlaceholder" />
             </label>
             <label>
-              Zahlungsart
+              <span data-i18n="formPayment">Zahlungsart</span>
               <select name="paymentMethod">
-                <option value="platform">Plattform / Sicher bezahlen (DAC7)</option>
-                <option value="cash">Barzahlung (privat)</option>
-                <option value="paypal_friends">PayPal (privat)</option>
-                <option value="bank_transfer">Überweisung (privat)</option>
+                <option value="platform" data-i18n="pmPlatformShort">Plattform / Sicher bezahlen (DAC7)</option>
+                <option value="cash" data-i18n="pmCashShort">Barzahlung (privat)</option>
+                <option value="paypal_friends" data-i18n="pmPaypalShort">PayPal (privat)</option>
+                <option value="bank_transfer" data-i18n="pmBankShort">Überweisung (privat)</option>
               </select>
             </label>
             <label class="span-2">
-              Notiz / Nachweis-Hinweis
-              <input type="text" name="note" placeholder="z. B. Privatbesitz, 2021 bei MediaMarkt gekauft" />
+              <span data-i18n="formNote">Notiz / Nachweis-Hinweis</span>
+              <input type="text" name="note" placeholder="z. B. Privatbesitz, 2021 bei MediaMarkt gekauft" data-i18n-placeholder="formNotePlaceholder" />
             </label>
           </div>
           <div class="form-checks">
             <label class="check">
               <input type="checkbox" name="isEverydayItem" checked />
-              Alltagsgegenstand / gebrauchter Hausrat
+              <span data-i18n="everydayShort">Alltagsgegenstand / gebrauchter Hausrat</span>
             </label>
             <label class="check">
               <input type="checkbox" name="heldUnderOneYear" />
-              Weniger als 1 Jahr besessen (§ 23 EStG)
+              <span data-i18n="shortTermShort">Weniger als 1 Jahr besessen (§ 23 EStG)</span>
             </label>
           </div>
           <div class="form-actions">
-            <button type="button" id="cancelFormBtn" class="btn btn-secondary">Abbrechen</button>
-            <button type="submit" class="btn btn-primary">Verkauf speichern</button>
+            <button type="button" id="cancelFormBtn" class="btn btn-secondary" data-i18n="cancel">Abbrechen</button>
+            <button type="submit" class="btn btn-primary" data-i18n="saveSale">Verkauf speichern</button>
           </div>
         </form>
 
@@ -134,12 +134,12 @@
           <table>
             <thead>
               <tr>
-                <th>Datum</th>
-                <th>Plattform</th>
-                <th>Artikel &amp; Notiz</th>
-                <th class="num">Verkauf</th>
-                <th class="num">EK damals</th>
-                <th class="num">Gewinn/Verlust</th>
+                <th data-i18n="colDate">Datum</th>
+                <th data-i18n="colPlatform">Plattform</th>
+                <th data-i18n="colItemNote">Artikel &amp; Notiz</th>
+                <th class="num" data-i18n="colSale">Verkauf</th>
+                <th class="num" data-i18n="colBuyPrice">EK damals</th>
+                <th class="num" data-i18n="colProfitLoss">Gewinn/Verlust</th>
                 <th>DAC7</th>
                 <th class="no-print"></th>
               </tr>
@@ -185,22 +185,22 @@
         </section>
 
         <section class="card guide-card">
-          <h2>Kurzguide: PStTG (DAC7) &amp; § 23 EStG</h2>
+          <h2 data-i18n="guideTitle">Kurzguide: EU DAC7 (PStTG) &amp; § 23 EStG</h2>
           <ul>
-            <li>
-              <strong>Meldegrenze (PStTG / DAC7):</strong> Plattformen melden dich ans Bundeszentralamt für Steuern (BZSt), wenn du <strong>pro Kalenderjahr &amp; Plattform</strong> mindestens <strong>30 Verkäufe</strong> ODER <strong>über 2.000 € Umsatz</strong> erreichst.
+            <li data-i18n="guidePoint1">
+              Meldegrenze (EU DAC7 / PStTG): Plattformen melden dich ans Finanzamt, wenn du pro Kalenderjahr &amp; Plattform mindestens 30 Verkäufe ODER über 2.000 € Umsatz erreichst.
             </li>
-            <li>
-              <strong>Kleinanzeigen-Besonderheit:</strong> In der Regel zählen dort nur Transaktionen über das interne System (<em>„Sicher bezahlen“ / „Direkt kaufen“</em>). Barzahlung oder private Überweisung werden nicht gemeldet.
+            <li data-i18n="guidePoint2">
+              Kleinanzeigen / lokale Marktplätze: In der Regel zählen nur Transaktionen über das interne Zahlungssystem („Sicher bezahlen“). Barzahlung oder private Überweisung werden nicht gemeldet.
             </li>
-            <li>
-              <strong>Meldung ≠ Steuer:</strong> Gebrauchter privater Hausrat (Kleidung, Möbel, alte Technik), den du unter dem ursprünglichen Kaufpreis verkaufst, ist steuerfrei – auch oberhalb der Meldegrenze.
+            <li data-i18n="guidePoint3">
+              Meldung ≠ Steuer: Gebrauchter privater Hausrat (Kleidung, Möbel, alte Technik), den du unter dem ursprünglichen Kaufpreis verkaufst, ist steuerfrei – auch oberhalb der Meldegrenze.
             </li>
-            <li>
-              <strong>1.000-€-Freigrenze (§ 23 EStG):</strong> Nur bei Gegenständen, die innerhalb von 12 Monaten <em>mit Gewinn</em> weiterverkauft werden (und kein normaler Hausrat sind), gilt die Freigrenze von 1.000 € Gewinn pro Jahr.
+            <li data-i18n="guidePoint4">
+              Kurzfrist-Gewinn (§ 23 EStG): Nur bei Nicht-Alltagsgegenständen, die innerhalb von 12 Monaten mit Gewinn weiterverkauft werden, gilt in Deutschland die 1.000-€-Freigrenze.
             </li>
           </ul>
-          <p class="disclaimer">
+          <p class="disclaimer" data-i18n="guideDisclaimer">
             Hinweis: DAC7 Guard ist ein privates Open-Source-Hilfstool und ersetzt keine steuerliche Beratung. Alle Daten bleiben ausschließlich lokal in deinem Browser.
           </p>
         </section>

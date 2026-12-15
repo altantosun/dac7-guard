@@ -7,6 +7,8 @@ import {
   calculateTaxSummary,
   filterSalesByYear,
   formatEur,
+  getPlatformDisplayName,
+  getPlatformHint,
   getTodayIso,
   isSaleReportable
 } from '../shared/rules.js';
@@ -56,12 +58,12 @@ function populateYears() {
     .join('');
 }
 
-function renderTabs() {
+function renderTabs(lang) {
   els.platformTabs.innerHTML = '';
   for (const p of Object.values(PLATFORMS)) {
     const btn = document.createElement('button');
     btn.className = `tab ${p.id === state.platform ? 'active' : ''}`;
-    btn.textContent = p.name;
+    btn.textContent = getPlatformDisplayName(p.id, lang);
     btn.addEventListener('click', () => {
       state.platform = p.id;
       const pmSelect = els.quickAddForm.querySelector('select[name="paymentMethod"]');
@@ -81,16 +83,15 @@ function statusText(status, lang) {
 }
 
 function render() {
-  renderTabs();
-
   const lang = detectLocale(state.settings?.language || 'auto');
+  renderTabs(lang);
   applyI18n(document, lang);
   const warningRatio = state.settings?.warningRatio ?? 0.8;
-  const platformMeta = PLATFORMS[state.platform];
+  const platformName = getPlatformDisplayName(state.platform, lang);
   const stats = calculatePlatformStats(state.sales, state.year, state.platform, warningRatio);
   const tax = calculateTaxSummary(state.sales, state.year, warningRatio);
 
-  els.platformTitle.textContent = platformMeta.name;
+  els.platformTitle.textContent = platformName;
   els.platformSub.textContent = `${state.year} • EU DAC7 / PStTG`;
   els.statusBadge.textContent = statusText(stats.status, lang);
   els.statusBadge.className = `badge ${stats.status}`;
@@ -110,7 +111,7 @@ function render() {
         ? `+ ${stats.nonReportableCount} non-reportable private sales (${formatEur(stats.nonReportableRevenue)} cash/PayPal/bank).`
         : `Zusätzlich ${stats.nonReportableCount} nicht-meldepflichtige Verkäufe (${formatEur(stats.nonReportableRevenue)} Bar/PayPal/Überweisung) erfasst.`;
   } else {
-    els.nonReportableNote.textContent = platformMeta.hint;
+    els.nonReportableNote.textContent = getPlatformHint(state.platform, lang);
   }
 
   els.estgLabel.textContent = `${formatEur(tax.taxableShortTermProfit)} / ${formatEur(ESTG_PROFIT_EXEMPTION_EUR)}`;
@@ -128,14 +129,14 @@ function render() {
     empty.className = 'empty';
     empty.textContent =
       lang === 'en'
-        ? `No ${platformMeta.name} sales recorded for ${state.year} yet.`
-        : `Noch keine ${platformMeta.name}-Verkäufe für ${state.year} erfasst.`;
+        ? `No ${platformName} sales recorded for ${state.year} yet.`
+        : `Noch keine ${platformName}-Verkäufe für ${state.year} erfasst.`;
     els.recentList.appendChild(empty);
   } else {
     for (const sale of platformSales) {
       const li = document.createElement('li');
       li.className = 'recent-item';
-      const repLabel = isSaleReportable(sale) ? 'DAC7' : 'Privat';
+      const repLabel = isSaleReportable(sale) ? 'DAC7' : t('privateLabel', lang);
       li.innerHTML = `
         <div class="meta">
           <div class="title"></div>
@@ -143,7 +144,7 @@ function render() {
         </div>
         <div class="right">
           <span class="price">${formatEur(sale.sellPrice)}</span>
-          <button class="del-btn" title="Eintrag löschen">×</button>
+          <button class="del-btn" title="${t('deleteItemTitle', lang)}">×</button>
         </div>
       `;
       li.querySelector('.title').textContent = sale.title;

@@ -55,7 +55,7 @@
     };
   }
 
-  function scanVisibleOrders() {
+  function scanVisibleOrders(lang = 'de') {
     const results = [];
     const seen = new Set();
 
@@ -89,7 +89,10 @@
         isEverydayItem: true,
         heldUnderOneYear: false,
         externalId: info.externalId,
-        note: 'Automatisch von Kleinanzeigen-Seite erfasst'
+        note:
+          lang === 'en'
+            ? 'Automatically scanned from Kleinanzeigen'
+            : 'Automatisch von Kleinanzeigen-Seite erfasst'
       });
     });
 
@@ -101,7 +104,11 @@
     platformName: 'Kleinanzeigen',
     defaultPaymentMethod: path.includes('auftraege') || path.includes('bezahlfunktion') ? 'platform' : 'cash',
     onScanPage: isSellerArea ? scanVisibleOrders : null,
-    getDefaultPrefill: isAdPage ? () => extractListingFromElement(document.body) : null
+    getDefaultPrefill: isAdPage ? () => extractListingFromElement(document.body) : null,
+    emptyScanHint: {
+      de: 'Keine abgeschlossenen Verkäufe erkannt. Öffne „Meins → Meine Aufträge“ oder „Sicher bezahlen“ und klicke erneut auf Scannen (oder nutze + Verkauf).',
+      en: 'No completed sales found here. Open "Meins → Meine Aufträge" or "Sicher bezahlen" and click Scan again (or use + Sale).'
+    }
   });
 
   let captureDeleteEnabled = true;

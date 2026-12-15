@@ -1,27 +1,211 @@
 /**
  * Shadow-DOM floating status pill & quick-capture modal for marketplace content scripts.
- * Completely isolated from host page CSS.
+ * Completely isolated from host page CSS. Zero network requests.
  */
 
 (function () {
   if (window.__DAC7_GUARD_WIDGET__) return;
 
+  // Approximate static ECB reference rates (1 unit of currency -> EUR) for zero-network EU DAC7 tracking.
+  // Users can always adjust exact EUR amounts in the Dashboard.
+  const CURRENCY_TO_EUR = {
+    EUR: 1,
+    PLN: 0.233,
+    CZK: 0.04,
+    HUF: 0.0025,
+    SEK: 0.088,
+    DKK: 0.134,
+    RON: 0.201,
+    BGN: 0.511,
+    GBP: 1.19,
+    CHF: 1.06,
+    USD: 0.92
+  };
+
+  const I18N = {
+    de: {
+      openDashboardTitle: 'DAC7 Guard Dashboard öffnen',
+      salesUnit: 'Verkäufe',
+      addSaleBtn: '+ Verkauf',
+      scanBtn: 'Scannen',
+      scanTitle: 'Sichtbare Verkäufe auf dieser Seite einlesen',
+      hideTitle: 'Für diese Sitzung ausblenden',
+      noSalesFound: 'Keine abgeschlossenen Verkäufe auf dieser Ansicht erkannt.',
+      batchSaved: (added, dupes) => `${added} neu erfasst (${dupes} bereits gespeichert).`,
+      modalAria: 'Verkauf in DAC7 Guard erfassen',
+      modalTitle: (name) => `Verkauf erfassen (${name})`,
+      itemTitleLabel: 'Artikelbezeichnung',
+      itemTitlePlaceholder: 'z. B. iPhone 13 128GB',
+      sellPriceLabel: 'Verkaufspreis (€)',
+      buyPriceLabel: 'Einkaufspreis damals (€)',
+      optionalPlaceholder: 'optional',
+      dateLabel: 'Verkaufsdatum',
+      paymentLabel: 'Zahlungsart',
+      pmPlatform: 'Sicher bezahlen / Plattform (DAC7)',
+      pmCash: 'Barzahlung (nicht gemeldet)',
+      pmPaypal: 'PayPal privat (nicht gemeldet)',
+      pmBank: 'Überweisung (nicht gemeldet)',
+      everydayLabel: 'Alltagsgegenstand / gebrauchter Hausrat (i. d. R. steuerfrei)',
+      shortTermLabel: 'Weniger als 1 Jahr besessen (§ 23 EStG Spekulationsfrist)',
+      noteLabel: 'Notiz (optional)',
+      notePlaceholder: 'z. B. Privatbesitz, 2022 neu gekauft',
+      modalHint:
+        '100 % lokal im Browser gespeichert. EU-DAC7-Meldegrenze: 30 Verkäufe oder > 2.000 € pro Plattform & Jahr (Beträge in EUR).',
+      cancelBtn: 'Abbrechen',
+      saveBtn: 'Lokal speichern',
+      alreadySaved: 'Dieser Verkauf war bereits gespeichert.',
+      savedToast: (count, rev) => `Gespeichert! (${count}/30 • ${rev})`,
+      saveError: 'Fehler beim Speichern – bitte Seite neu laden.'
+    },
+    en: {
+      openDashboardTitle: 'Open DAC7 Guard Dashboard',
+      salesUnit: 'sales',
+      addSaleBtn: '+ Sale',
+      scanBtn: 'Scan',
+      scanTitle: 'Scan visible completed sales on this page',
+      hideTitle: 'Hide for this session',
+      noSalesFound: 'No completed sales found on this view.',
+      batchSaved: (added, dupes) => `${added} newly recorded (${dupes} already saved).`,
+      modalAria: 'Record sale in DAC7 Guard',
+      modalTitle: (name) => `Record sale (${name})`,
+      itemTitleLabel: 'Item title',
+      itemTitlePlaceholder: 'e.g. iPhone 13 128GB',
+      sellPriceLabel: 'Sale price (€)',
+      buyPriceLabel: 'Original purchase price (€)',
+      optionalPlaceholder: 'optional',
+      dateLabel: 'Sale date',
+      paymentLabel: 'Payment method',
+      pmPlatform: 'Platform payment (DAC7 reportable)',
+      pmCash: 'Cash pickup (not reported)',
+      pmPaypal: 'PayPal private (not reported)',
+      pmBank: 'Bank transfer (not reported)',
+      everydayLabel: 'Everyday household item (typically tax-free)',
+      shortTermLabel: 'Held less than 1 year (short-term resale)',
+      noteLabel: 'Note (optional)',
+      notePlaceholder: 'e.g. Personal item bought in 2022',
+      modalHint:
+        'Stored 100% locally in your browser. EU DAC7 reporting limit: 30 sales or > €2,000 per platform & year (amounts in EUR).',
+      cancelBtn: 'Cancel',
+      saveBtn: 'Save locally',
+      alreadySaved: 'This sale was already recorded.',
+      savedToast: (count, rev) => `Saved! (${count}/30 • ${rev})`,
+      saveError: 'Could not save – please reload the page.'
+    }
+  };
+
+  function detectLang(preferred = 'auto') {
+    if (preferred === 'de' || preferred === 'en') return preferred;
+    const raw =
+      (typeof chrome !== 'undefined' && chrome.i18n && typeof chrome.i18n.getUILanguage === 'function'
+        ? chrome.i18n.getUILanguage()
+        : typeof navigator !== 'undefined'
+          ? navigator.language
+          : 'en') || 'en';
+    return raw.toLowerCase().startsWith('de') ? 'de' : 'en';
+  }
+
+  function parseNumericToken(token) {
+    if (!token) return '';
+    let t = String(token).trim();
+    if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(t)) t = t.replace(/,/g, '');
+    else if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    const val = Number.parseFloat(t);
+    return Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : '';
+  }
+
   function parsePrice(text) {
     if (typeof text === 'number' && Number.isFinite(text)) return text;
     if (!text) return '';
     const str = String(text).trim();
-    if (/^(zu verschenken|gratuit|free|gratis)$/i.test(str) || /zu verschenken/i.test(str)) return 0;
+    if (/^(zu verschenken|gratuit|free|gratis|za darmo)$/i.test(str) || /zu verschenken/i.test(str)) return 0;
     const normalized = str.replace(/(\d)[\u00a0\u202f ]+(?=\d{3}(?:[^\d]|$))/g, '$1');
     const match = normalized.match(
       /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+|\d+(?:\.\d{1,2})?)/
     );
     if (!match) return '';
-    let token = match[1];
-    if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(token)) token = token.replace(/,/g, '');
-    else if (token.includes(',')) token = token.replace(/\./g, '').replace(',', '.');
-    else if (/^\d{1,3}(\.\d{3})+$/.test(token)) token = token.replace(/\./g, '');
-    const val = Number.parseFloat(token);
-    return Number.isFinite(val) ? Math.round(val * 100) / 100 : '';
+    return parseNumericToken(match[1]);
+  }
+
+  function normalizeCurrencyCode(rawSymbol, hostname = '') {
+    const sym = String(rawSymbol || '').trim().toLowerCase();
+    if (!sym || sym === '€' || sym === 'eur') return 'EUR';
+    if (sym === 'zł' || sym === 'zl' || sym === 'pln') return 'PLN';
+    if (sym === 'kč' || sym === 'kc' || sym === 'czk') return 'CZK';
+    if (sym === 'ft' || sym === 'huf') return 'HUF';
+    if (sym === 'lei' || sym === 'ron') return 'RON';
+    if (sym === 'лв' || sym === 'bgn') return 'BGN';
+    if (sym === '£' || sym === 'gbp') return 'GBP';
+    if (sym === 'chf') return 'CHF';
+    if (sym === '$' || sym === 'usd') return 'USD';
+    if (sym === 'sek') return 'SEK';
+    if (sym === 'dkk') return 'DKK';
+    if (sym === 'kr' || sym === 'kr.') {
+      return /\.dk$/i.test(hostname) ? 'DKK' : 'SEK';
+    }
+    return 'EUR';
+  }
+
+  /**
+   * Extracts a currency-anchored price from free text (e.g. "iPhone 13 128GB • 150,00 zł" -> 150 PLN).
+   * Avoids matching model numbers or dates in item titles.
+   * Converts non-EUR EU currencies to an approximate EUR value using static reference rates.
+   */
+  function extractPriceWithCurrency(text, { allowBareNumber = false } = {}) {
+    if (typeof text === 'number' && Number.isFinite(text) && text >= 0) {
+      const amount = Math.round(text * 100) / 100;
+      return { eurAmount: amount, originalAmount: amount, currency: 'EUR', convertedNote: '' };
+    }
+    if (!text) return null;
+
+    const str = String(text).trim();
+    if (!str) return null;
+    if (/^(zu verschenken|gratuit|free|gratis|za darmo)$/i.test(str)) {
+      return { eurAmount: 0, originalAmount: 0, currency: 'EUR', convertedNote: '' };
+    }
+
+    const normalized = str.replace(/(\d)[\u00a0\u202f ]+(?=\d{3}(?:[^\d]|$))/g, '$1');
+    const numPat = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d{1,3}(?:\\.\\d{3})+,\\d{1,2}|\\d+,\\d{1,2}|\\d{1,3}(?:\\.\\d{3})+|\\d+(?:\\.\\d{1,2})?)';
+    const curPat = '(€|EUR|zł|zl|PLN|Kč|Kc|CZK|Ft|HUF|lei|RON|BGN|£|GBP|CHF|SEK|DKK|kr\\.?|USD|\\$)';
+
+    const suffixRe = new RegExp(`${numPat}\\s*${curPat}(?![a-zA-Z])`, 'i');
+    const prefixRe = new RegExp(`(?<![a-zA-Z])${curPat}\\s*${numPat}`, 'i');
+
+    let rawNum = '';
+    let rawCur = '';
+
+    const suf = normalized.match(suffixRe);
+    if (suf) {
+      rawNum = suf[1];
+      rawCur = suf[2];
+    } else {
+      const pre = normalized.match(prefixRe);
+      if (pre) {
+        rawCur = pre[1];
+        rawNum = pre[2];
+      }
+    }
+
+    if (!rawNum) {
+      if (!allowBareNumber) return null;
+      const bare = parsePrice(normalized);
+      if (bare === '') return null;
+      return { eurAmount: bare, originalAmount: bare, currency: 'EUR', convertedNote: '' };
+    }
+
+    const originalAmount = parseNumericToken(rawNum);
+    if (originalAmount === '') return null;
+
+    const hostname = (typeof window !== 'undefined' && window.location ? window.location.hostname : '') || '';
+    const currency = normalizeCurrencyCode(rawCur, hostname);
+    const rate = CURRENCY_TO_EUR[currency] || 1;
+    const eurAmount = Math.round(originalAmount * rate * 100 + 1e-9) / 100;
+    const convertedNote =
+      currency !== 'EUR'
+        ? `Orig: ${originalAmount.toFixed(2)} ${currency} (~${eurAmount.toFixed(2)} EUR ref. rate)`
+        : '';
+
+    return { eurAmount, originalAmount, currency, convertedNote };
   }
 
   function todayIso() {
@@ -29,9 +213,9 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  function formatEur(val) {
+  function formatEur(val, lang = 'en') {
     const n = Number(val) || 0;
-    return new Intl.NumberFormat('de-DE', {
+    return new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-IE', {
       style: 'currency',
       currency: 'EUR',
       maximumFractionDigits: n % 1 === 0 ? 0 : 2
@@ -250,6 +434,8 @@
       border-radius: 10px;
       font-size: 12px;
       font-weight: 600;
+      max-width: 360px;
+      line-height: 1.4;
       box-shadow: 0 10px 24px rgba(15,23,42,0.28);
       border-left: 4px solid #22c55e;
     }
@@ -260,7 +446,9 @@
     platformName,
     defaultPaymentMethod = 'platform',
     onScanPage = null,
-    getDefaultPrefill = null
+    getDefaultPrefill = null,
+    emptyScanHint = null,
+    initiallyVisible = true
   }) {
     const host = document.createElement('div');
     host.id = 'dac7-guard-root';
@@ -275,24 +463,38 @@
     document.documentElement.appendChild(host);
 
     let currentStats = null;
+    let currentLang = detectLang('auto');
     let pillDismissed = false;
+    let routeVisible = initiallyVisible;
+    let settingVisible = true;
     let activeModalCleanup = null;
 
-    function showToast(text) {
+    function dict() {
+      return I18N[currentLang] || I18N.en;
+    }
+
+    function showToast(text, durationMs = 4200) {
       const existing = shadow.querySelector('.toast');
       if (existing) existing.remove();
       const toast = document.createElement('div');
       toast.className = 'toast';
       toast.textContent = text;
       shadow.appendChild(toast);
-      setTimeout(() => toast.remove(), 3500);
+      setTimeout(() => toast.remove(), durationMs);
+    }
+
+    function resolveEmptyHint() {
+      if (!emptyScanHint) return dict().noSalesFound;
+      if (typeof emptyScanHint === 'string') return emptyScanHint;
+      return emptyScanHint[currentLang] || emptyScanHint.en || dict().noSalesFound;
     }
 
     function renderPill() {
       const existing = container.querySelector('.pill');
       if (existing) existing.remove();
-      if (pillDismissed || !currentStats) return;
+      if (pillDismissed || !routeVisible || !settingVisible || !currentStats) return;
 
+      const d = dict();
       const pill = document.createElement('div');
       pill.className = 'pill';
 
@@ -301,10 +503,10 @@
 
       const info = document.createElement('div');
       info.className = 'pill-info';
-      info.title = 'DAC7 Guard Dashboard öffnen';
+      info.title = d.openDashboardTitle;
       info.innerHTML = `
         <span class="pill-title">DAC7 Guard • ${platformName} (${currentStats.year})</span>
-        <span class="pill-metrics">${currentStats.reportableCount}/30 Verkäufe • ${formatEur(currentStats.reportableRevenue)} / 2.000 €</span>
+        <span class="pill-metrics">${currentStats.reportableCount}/30 ${d.salesUnit} • ${formatEur(currentStats.reportableRevenue, currentLang)} / ${formatEur(2000, currentLang)}</span>
       `;
       info.addEventListener('click', () => {
         sendMessage({ type: 'DAC7_OPEN_DASHBOARD' });
@@ -312,7 +514,7 @@
 
       const addBtn = document.createElement('button');
       addBtn.className = 'pill-btn';
-      addBtn.textContent = '+ Verkauf';
+      addBtn.textContent = d.addSaleBtn;
       addBtn.addEventListener('click', () => {
         const prefill = typeof getDefaultPrefill === 'function' ? getDefaultPrefill() || {} : {};
         openCaptureModal(prefill);
@@ -325,12 +527,12 @@
       if (typeof onScanPage === 'function') {
         const scanBtn = document.createElement('button');
         scanBtn.className = 'pill-btn secondary';
-        scanBtn.textContent = 'Scannen';
-        scanBtn.title = 'Sichtbare Verkäufe auf dieser Seite einlesen';
+        scanBtn.textContent = d.scanBtn;
+        scanBtn.title = d.scanTitle;
         scanBtn.addEventListener('click', async () => {
-          const items = onScanPage();
+          const items = onScanPage(currentLang);
           if (!items || items.length === 0) {
-            showToast('Keine abgeschlossenen Verkäufe auf dieser Ansicht erkannt.');
+            showToast(resolveEmptyHint(), 5500);
             return;
           }
           const res = await sendMessage({
@@ -341,7 +543,9 @@
           if (res.ok) {
             currentStats = res.stats;
             renderPill();
-            showToast(`${res.added} neu erfasst (${res.duplicates} bereits gespeichert).`);
+            showToast(d.batchSaved(res.added, res.duplicates));
+          } else {
+            showToast(d.saveError);
           }
         });
         pill.appendChild(scanBtn);
@@ -350,7 +554,7 @@
       const closeBtn = document.createElement('button');
       closeBtn.className = 'pill-close';
       closeBtn.textContent = '×';
-      closeBtn.title = 'Für diese Sitzung ausblenden';
+      closeBtn.title = d.hideTitle;
       closeBtn.addEventListener('click', () => {
         pillDismissed = true;
         pill.remove();
@@ -368,67 +572,73 @@
       const existing = shadow.querySelector('.backdrop');
       if (existing) existing.remove();
 
+      const d = dict();
       const backdrop = document.createElement('div');
       backdrop.className = 'backdrop';
 
-      const initialPrice = prefill.sellPrice !== undefined ? parsePrice(prefill.sellPrice) : '';
+      const parsedPrefillPrice =
+        prefill.sellPrice !== undefined && prefill.sellPrice !== ''
+          ? extractPriceWithCurrency(prefill.sellPrice, { allowBareNumber: true })
+          : null;
+      const initialPrice = parsedPrefillPrice ? parsedPrefillPrice.eurAmount : '';
       const initialPayment = prefill.paymentMethod || defaultPaymentMethod;
       const initialTitle = prefill.title || '';
+      const initialNote = prefill.note || (parsedPrefillPrice ? parsedPrefillPrice.convertedNote : '');
 
       backdrop.innerHTML = `
-        <div class="modal" role="dialog" aria-label="Verkauf in DAC7 Guard erfassen">
+        <div class="modal" role="dialog" aria-label="${d.modalAria}">
           <div class="modal-head">
             <h3 data-modal-title></h3>
             <button type="button" class="pill-close" data-close>×</button>
           </div>
           <form class="modal-body">
             <label>
-              Artikelbezeichnung
-              <input type="text" name="title" required placeholder="z. B. iPhone 13 128GB" />
+              ${d.itemTitleLabel}
+              <input type="text" name="title" required placeholder="${d.itemTitlePlaceholder}" />
             </label>
             <div class="row-2">
               <label>
-                Verkaufspreis (€)
-                <input type="number" name="sellPrice" step="0.01" min="0" required placeholder="0,00" />
+                ${d.sellPriceLabel}
+                <input type="number" name="sellPrice" step="0.01" min="0" required placeholder="0.00" />
               </label>
               <label>
-                Einkaufspreis damals (€)
-                <input type="number" name="buyPrice" step="0.01" min="0" placeholder="optional" />
+                ${d.buyPriceLabel}
+                <input type="number" name="buyPrice" step="0.01" min="0" placeholder="${d.optionalPlaceholder}" />
               </label>
             </div>
             <div class="row-2">
               <label>
-                Verkaufsdatum
+                ${d.dateLabel}
                 <input type="date" name="date" required />
               </label>
               <label>
-                Zahlungsart
+                ${d.paymentLabel}
                 <select name="paymentMethod">
-                  <option value="platform">Sicher bezahlen / Plattform (DAC7)</option>
-                  <option value="cash">Barzahlung (nicht gemeldet)</option>
-                  <option value="paypal_friends">PayPal privat (nicht gemeldet)</option>
-                  <option value="bank_transfer">Überweisung (nicht gemeldet)</option>
+                  <option value="platform">${d.pmPlatform}</option>
+                  <option value="cash">${d.pmCash}</option>
+                  <option value="paypal_friends">${d.pmPaypal}</option>
+                  <option value="bank_transfer">${d.pmBank}</option>
                 </select>
               </label>
             </div>
             <label class="checkbox-row">
               <input type="checkbox" name="isEverydayItem" checked />
-              Alltagsgegenstand / gebrauchter Hausrat (i. d. R. steuerfrei)
+              ${d.everydayLabel}
             </label>
             <label class="checkbox-row">
               <input type="checkbox" name="heldUnderOneYear" />
-              Weniger als 1 Jahr besessen (§ 23 EStG Spekulationsfrist)
+              ${d.shortTermLabel}
             </label>
             <label>
-              Notiz (optional)
-              <input type="text" name="note" placeholder="z. B. Privatbesitz, 2022 neu gekauft" />
+              ${d.noteLabel}
+              <input type="text" name="note" placeholder="${d.notePlaceholder}" />
             </label>
             <div class="hint">
-              100 % lokal im Browser gespeichert. Bei Kleinanzeigen zählen i. d. R. nur „Sicher bezahlen“-Verkäufe zur 30-Verkäufe / 2.000-€-Meldegrenze.
+              ${d.modalHint}
             </div>
             <div class="modal-foot">
-              <button type="button" class="btn btn-cancel" data-close>Abbrechen</button>
-              <button type="submit" class="btn btn-save">Lokal speichern</button>
+              <button type="button" class="btn btn-cancel" data-close>${d.cancelBtn}</button>
+              <button type="submit" class="btn btn-save">${d.saveBtn}</button>
             </div>
           </form>
         </div>
@@ -437,12 +647,16 @@
       // Populate all dynamic/scraped fields safely via DOM properties (never via innerHTML)
       const validPayments = new Set(['platform', 'cash', 'paypal_friends', 'bank_transfer']);
       const safePayment = validPayments.has(initialPayment) ? initialPayment : defaultPaymentMethod;
-      backdrop.querySelector('[data-modal-title]').textContent = `Verkauf erfassen (${platformName})`;
+      backdrop.querySelector('[data-modal-title]').textContent = d.modalTitle(platformName);
       const titleInput = backdrop.querySelector('input[name="title"]');
       const priceInput = backdrop.querySelector('input[name="sellPrice"]');
+      const noteInput = backdrop.querySelector('input[name="note"]');
       titleInput.value = String(initialTitle);
       if (initialPrice !== '') {
         priceInput.value = String(initialPrice);
+      }
+      if (initialNote) {
+        noteInput.value = String(initialNote);
       }
       backdrop.querySelector('input[name="date"]').value =
         /^\d{4}-\d{2}-\d{2}$/.test(String(prefill.date || '')) ? String(prefill.date) : todayIso();
@@ -490,17 +704,22 @@
           close();
           showToast(
             res.duplicate
-              ? 'Dieser Verkauf war bereits gespeichert.'
-              : `Gespeichert! (${currentStats.reportableCount}/30 • ${formatEur(currentStats.reportableRevenue)})`
+              ? d.alreadySaved
+              : d.savedToast(currentStats.reportableCount, formatEur(currentStats.reportableRevenue, currentLang))
           );
         } else {
-          showToast('Fehler beim Speichern – bitte Seite neu laden.');
+          showToast(d.saveError);
         }
       });
 
       shadow.appendChild(backdrop);
       if (titleInput.value) priceInput.focus();
       else titleInput.focus();
+    }
+
+    function setVisible(visible) {
+      routeVisible = Boolean(visible);
+      renderPill();
     }
 
     async function refresh() {
@@ -511,12 +730,11 @@
       });
       if (res.ok) {
         currentStats = res.stats;
-        if (res.settings && res.settings.showFloatingPill !== false) {
-          renderPill();
-        } else {
-          const existing = container.querySelector('.pill');
-          if (existing) existing.remove();
+        if (res.settings) {
+          currentLang = detectLang(res.settings.language || 'auto');
+          settingVisible = res.settings.showFloatingPill !== false;
         }
+        renderPill();
         return res;
       }
       return null;
@@ -534,11 +752,14 @@
 
     return {
       refresh,
+      setVisible,
       openCaptureModal,
       showToast,
-      parsePrice
+      parsePrice,
+      extractPriceWithCurrency,
+      getLang: () => currentLang
     };
   }
 
-  window.__DAC7_GUARD_WIDGET__ = { createWidget, parsePrice };
+  window.__DAC7_GUARD_WIDGET__ = { createWidget, parsePrice, extractPriceWithCurrency };
 })();

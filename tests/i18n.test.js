@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { detectLocale, t } from '../src/shared/i18n.js';
-import { PLATFORMS, calculatePlatformStats } from '../src/shared/rules.js';
+import { MESSAGES, detectLocale, t } from '../src/shared/i18n.js';
+import {
+  PAYMENT_METHODS,
+  PLATFORMS,
+  calculatePlatformStats,
+  getPaymentMethodLabel,
+  getPlatformDisplayName,
+  getPlatformHint
+} from '../src/shared/rules.js';
 
 test('i18n detectLocale respects explicit preference and falls back cleanly', () => {
   assert.equal(detectLocale('de'), 'de');
@@ -31,4 +38,23 @@ test('EU platforms (Willhaben, Leboncoin, Marktplaats, Wallapop, Subito, Etsy) a
   assert.equal(calculatePlatformStats(sales, 2026, 'willhaben').status, 'warning');
   assert.equal(calculatePlatformStats(sales, 2026, 'leboncoin').reportableCount, 0);
   assert.equal(calculatePlatformStats(sales, 2026, 'etsy').status, 'exceeded');
+});
+
+test('i18n MESSAGES.de and MESSAGES.en have identical keys and all platform/payment labels localize', () => {
+  const deKeys = Object.keys(MESSAGES.de).sort();
+  const enKeys = Object.keys(MESSAGES.en).sort();
+  assert.deepEqual(deKeys, enKeys);
+
+  for (const id of Object.keys(PLATFORMS)) {
+    assert.ok(getPlatformHint(id, 'de').length > 10);
+    assert.ok(getPlatformHint(id, 'en').length > 10);
+  }
+  assert.equal(getPlatformDisplayName('other', 'de'), 'Sonstige');
+  assert.equal(getPlatformDisplayName('other', 'en'), 'Other');
+
+  for (const id of Object.keys(PAYMENT_METHODS)) {
+    assert.ok(getPaymentMethodLabel(id, 'de').length > 0);
+    assert.ok(getPaymentMethodLabel(id, 'en').length > 0);
+  }
+  assert.equal(getPaymentMethodLabel('cash', 'en'), 'Cash pickup');
 });
