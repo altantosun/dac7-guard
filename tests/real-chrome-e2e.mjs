@@ -95,7 +95,14 @@ class CdpClient {
     const id = this.nextId++;
     const payload = sessionId ? { id, method, params, sessionId } : { id, method, params };
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('CDP timeout: ' + method));
+      }, 15000);
+      this.pending.set(id, {
+        resolve(value) { clearTimeout(timer); resolve(value); },
+        reject(error) { clearTimeout(timer); reject(error); }
+      });
       this.ws.send(JSON.stringify(payload));
     });
   }
@@ -139,6 +146,10 @@ async function launchChromeWithExtension(chromeBin, userDataDir) {
     `--user-data-dir=${userDataDir}`,
     `--disable-extensions-except=${ROOT}`,
     `--load-extension=${ROOT}`,
+    '--use-mock-keychain',
+    '--password-store=basic',
+    '--disable-component-update',
+    '--disable-sync',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-gpu',
@@ -244,6 +255,20 @@ async function testRealMarketplaceTab(cdp, { url, html, mode, expectedPillMetric
       },
       { timeoutMs: 6000, label: `updated pill metrics matching ${expectedPillMetric} on ${url}` }
     );
+    if (/vinted|ebay/.test(url)) {
+      await cdp.eval(sessionId, `(() => {
+        const root = document.getElementById('dac7-guard-root').shadowRoot;
+        root.querySelector('.toast')?.remove();
+        root.querySelector('.pill-btn.secondary').click();
+      })()`);
+      const toast = await waitFor(
+        () => cdp.eval(sessionId, `document.getElementById('dac7-guard-root').shadowRoot.querySelector('.toast')?.textContent`),
+        { label: 'second scan result on ' + url }
+      );
+      assert.match(toast, /^0 .*\(1 /);
+      const after = await cdp.eval(sessionId, `document.getElementById('dac7-guard-root').shadowRoot.querySelector('.pill-metrics').textContent`);
+      assert.equal(after, metricsAfter);
+    }
   } else if (mode === 'modal') {
     // Click "+ Sale" / "+ Verkauf", verify prefilled title & price in Shadow DOM modal, submit form!
     await cdp.eval(
@@ -299,12 +324,12 @@ const MARKETPLACE_FIXTURES = [
     mode: 'scan',
     expectedPillMetric: /1\/30/,
     html: `<!doctype html><html><body>
-      <a href="/inbox/900100200" class="web_ui__Cell__cell">
+      <a data-order-date="${new Date().getFullYear()}-01-01" href="/inbox/900100200" class="web_ui__Cell__cell">
         <h4 class="web_ui__Text__title">iPhone 13 128GB</h4>
         <span class="web_ui__Text__subtitle">200,00 zł</span>
         <span>Zakończono</span>
       </a>
-      <a href="/inbox/900100201" class="web_ui__Cell__cell">
+      <a data-order-date="${new Date().getFullYear()}-01-01" href="/inbox/900100201" class="web_ui__Cell__cell">
         <h4 class="web_ui__Text__title">Buty 42</h4>
         <span class="web_ui__Text__subtitle">90,00 zł</span>
         <span>Anulowano</span>
@@ -317,13 +342,13 @@ const MARKETPLACE_FIXTURES = [
     mode: 'scan',
     expectedPillMetric: /1\/30/,
     html: `<!doctype html><html><body><main>
-      <article class="sold-card">
+      <article class="sold-card"><span class="sold-date">2 sty ${new Date().getFullYear()}</span>
         <a href="/itm/295123456789">Garmin Fenix 7</a>
         <span>04-55555-66666</span>
         <span class="amount">1 000,00 zł</span>
         <span>Sprzedano</span>
       </article>
-      <article class="sold-card">
+      <article class="sold-card"><span class="sold-date">2 sty ${new Date().getFullYear()}</span>
         <a href="/itm/295999999999">Anulowane zamówienie</a>
         <span>04-99999-00000</span>
         <span class="amount">300,00 zł</span>
@@ -459,6 +484,13 @@ async function run() {
       { label: 'popup tabs rendered' }
     );
 
+    const scanned = await cdp.eval(popupSession, `chrome.storage.local.get('dac7_guard_sales_v1').then(data =>
+      data.dac7_guard_sales_v1.filter(s => ['vinted', 'ebay'].includes(s.platform)))`);
+    assert.equal(scanned.length, 2);
+    for (const sale of scanned) {
+      assert.equal(sale.date, new Date().getFullYear() + (sale.platform === 'ebay' ? '-01-02' : '-01-01'));
+    }
+
     const popupResult = await cdp.eval(
       popupSession,
       `(async () => {
@@ -558,13 +590,43 @@ async function run() {
     assert.equal(badgeChecks.exceededBadge, 'DAC7');
     console.log(`✔ [5/5] Real MV3 Service Worker & Toolbar Badge verified (${badgeChecks.warnBadge} -> ${badgeChecks.exceededBadge})`);
 
+    // Simulate a record from v0.2.3 in this isolated profile and confirm it through the editor.
+    await cdp.eval(dashSession, `(async () => {
+      const key = 'dac7_guard_sales_v1';
+      const sales = (await chrome.storage.local.get(key))[key];
+      const old = sales.find(s => s.platform === 'ebay');
+      delete old.scanReviewed;
+      await chrome.storage.local.set({ [key]: sales });
+    })()`);
+    await waitFor(() => cdp.eval(dashSession, `!document.querySelector('#scanReview').hidden &&
+      !!document.querySelector('#salesBody .title-cell .badge')`), { label: 'older scan warning' });
+    await cdp.eval(dashSession, `(() => {
+      document.querySelector('#salesBody .title-cell .badge').closest('tr').querySelector('.edit-btn').click();
+      const form = document.querySelector('#addForm');
+      form.elements.date.value = (new Date().getFullYear() - 1) + '-12-31';
+      form.requestSubmit();
+    })()`);
+    await waitFor(() => cdp.eval(dashSession, `(async () => {
+      const { dac7_guard_sales_v1: sales } = await chrome.storage.local.get('dac7_guard_sales_v1');
+      const old = sales.find(s => s.platform === 'ebay');
+      return document.querySelector('#scanReview').hidden && old.scanReviewed &&
+        old.date === (new Date().getFullYear() - 1) + '-12-31' && old.externalId === '04-55555-66666';
+    })()`), { label: 'confirmed historical sale' });
+    console.log('✔ Corrected a legacy scan in the dashboard and preserved its order ID');
+
     const exceptions = cdp.events.filter((e) => e.method === 'Runtime.exceptionThrown');
     assert.equal(exceptions.length, 0, `Unexpected runtime exceptions: ${JSON.stringify(exceptions)}`);
     console.log('✔ Zero uncaught runtime exceptions across entire real Chrome E2E session!');
   } finally {
     if (cdp) cdp.close();
-    if (proc && !proc.killed) proc.kill('SIGKILL');
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    if (proc && proc.exitCode === null && proc.signalCode === null) {
+      await new Promise(resolve => {
+        const timeout = setTimeout(() => proc.kill('SIGKILL'), 3000);
+        proc.once('exit', () => { clearTimeout(timeout); resolve(); });
+        proc.kill('SIGTERM');
+      });
+    }
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 

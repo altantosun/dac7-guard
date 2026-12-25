@@ -2,6 +2,13 @@
 
 All notable changes to **DAC7 Guard** will be documented in this file.
 
+## [0.2.4] - 2026-12-26
+
+- Vinted and eBay scans use explicit sale or order dates and skip entries without a recognized date or identifier. The widget flags skipped entries for manual review.
+- Nested order cards retain their identifiers across scans. Repeated scans with the same identifier leave revenue unchanged.
+- The dashboard marks recognizable older eBay and Vinted scans for date and duplicate review. Existing records stay intact until edited or deleted.
+- The Chrome test now checks repeated scans, saved dates and correction of an older dashboard entry in a temporary browser profile.
+
 ## [0.2.3] - 2026-12-15
 
 ### Added & Hardened (Round-2 5x MoA Council Audit)

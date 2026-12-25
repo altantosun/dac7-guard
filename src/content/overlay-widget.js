@@ -550,9 +550,13 @@
         scanBtn.textContent = d.scanBtn;
         scanBtn.title = d.scanTitle;
         scanBtn.addEventListener('click', async () => {
-          const items = onScanPage(currentLang);
+          let skipped = false;
+          const items = onScanPage(currentLang, () => { skipped = true; });
+          const hint = currentLang === 'de'
+            ? 'Einträge ohne eindeutige Kennung oder Verkaufsdatum übersprungen. Bitte manuell prüfen.'
+            : 'Skipped entries missing an ID or sale date. Please review manually.';
           if (!items || items.length === 0) {
-            showToast(resolveEmptyHint(), 5500);
+            showToast(skipped ? hint : resolveEmptyHint(), 5500);
             return;
           }
           const res = await sendMessage({
@@ -563,7 +567,11 @@
           if (res.ok) {
             currentStats = res.stats;
             renderPill();
-            showToast(d.batchSaved(res.added, res.duplicates));
+            const review = currentLang === 'de'
+              ? res.review + ' mögliche Dopplungen ausgelassen. Ältere Scans im Dashboard prüfen.'
+              : res.review + ' possible duplicates skipped. Review older scans in the dashboard.';
+            showToast([d.batchSaved(res.added, res.duplicates), skipped && hint, res.review && review]
+              .filter(Boolean).join(' '), res.review || skipped ? 8000 : 4200);
           } else {
             showToast(d.saveError);
           }
@@ -790,5 +798,57 @@
     };
   }
 
-  window.__DAC7_GUARD_WIDGET__ = Object.freeze({ createWidget, parsePrice, extractPriceWithCurrency });
+  // Keep the calendar date shown by the marketplace, even across UTC midnight.
+  const months = [
+    'jan january januar sty stycznia', 'feb february februar lut lutego',
+    'mar march mär märz mrz marca', 'apr april kwi kwietnia', 'may mai maj maja',
+    'jun june juni cze czerwca', 'jul july juli lip lipca', 'aug august sie sierpnia',
+    'sep sept september wrz września', 'oct october okt oktober paź października',
+    'nov november lis listopada', 'dec december dez dezember gru grudnia'
+  ].map(names => names.split(' '));
+
+  function parseSaleDate(value) {
+    const text = (value || '').trim().toLowerCase();
+    const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})(?=t|\s|$)/);
+    const local = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/);
+    const english = text.match(/^(\p{L}+)\.?\s+(\d{1,2}),?\s+(\d{4})\b/u);
+    const named = text.match(/^(\d{1,2})\.?\s+(\p{L}+)\.?\s+(\d{4})\b/u);
+    let year, month, day;
+    if (iso) [, year, month, day] = iso;
+    else if (local) [, day, month, year] = local;
+    else if (named) {
+      [, day, , year] = named;
+      month = months.findIndex(names => names.includes(named[2])) + 1;
+    } else if (english) {
+      [, , day, year] = english;
+      month = months.findIndex(names => names.includes(english[1])) + 1;
+    } else return null;
+    const date = [year, String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
+    const parsed = new Date(date + 'T00:00:00Z');
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(date) ? date : null;
+  }
+
+  function extractSaleDate(row) {
+    const field = row.querySelector(
+      '[data-sale-date], [data-sold-date], [data-order-date], [data-testid*="order-date"], [data-test-id*="order-date"], [data-testid*="sold-date"], .order-date, .sold-date, .sale-date, .date-sold, [data-testid*="sale-date"], [data-test-id*="sold-date"], [itemprop="orderDate"]'
+    );
+    for (const node of [row, field]) {
+      if (!node) continue;
+      for (const attr of ['data-sale-date', 'data-sold-date', 'data-order-date']) {
+        const value = node.getAttribute(attr);
+        if (value) return parseSaleDate(value);
+      }
+    }
+    const label = /(?:^|[^\p{L}\p{N}])(?:data sprzedaży|data zamówienia|sprzedano|zamówiono|verkauft(?: am)?|bestelldatum|sold(?: on)?|date sold|order date|ordered on|vendu le|fecha de venta|data di vendita|verkocht op)\s*[:–-]?\s*(?=\d|[a-z]+\.?\s+\d)/iu;
+    if (field) {
+      const time = field.querySelector('time[datetime]') || field;
+      return parseSaleDate(time.getAttribute('datetime') || field.getAttribute('content') || field.textContent.replace(label, ''));
+    }
+    // A generic timestamp may refer to delivery, shipping or the last chat message.
+    const text = row.innerText || row.textContent || '';
+    const match = label.exec(text);
+    return match ? parseSaleDate(text.slice(match.index + match[0].length)) : null;
+  }
+
+  window.__DAC7_GUARD_WIDGET__ = Object.freeze({ extractSaleDate, createWidget, parsePrice, extractPriceWithCurrency });
 })();

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "DAC7 Guard – EU Marketplace & PStTG Tracker",
   "short_name": "DAC7 Guard",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Track EU DAC7 limits (30 sales / > €2,000) across Kleinanzeigen, eBay, Vinted, Willhaben, Leboncoin & more – 100% local.",
   "icons": {
     "16": "icons/icon16.png",

@@ -193,12 +193,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         const platform = sanitizePlatform(message.platform);
         const items = validateBatchPayload(message.payload);
-        const { added, duplicates, sales } = await enqueueWrite(() => addSalesBatch(items));
+        const { added, duplicates, review, sales } = await enqueueWrite(() => addSalesBatch(items));
         await refreshBadge();
         const settings = await getSettings();
         const year = new Date().getFullYear();
         const stats = calculatePlatformStats(sales, year, platform, settings.warningRatio);
-        respond({ ok: true, added, duplicates, stats });
+        respond({ ok: true, added, duplicates, review, stats });
       } catch (err) {
         respond({ ok: false, error: err instanceof RequestError ? err.message : String(err) });
       }

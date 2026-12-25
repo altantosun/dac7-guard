@@ -42,14 +42,16 @@
 
   function extractCardPrice(card) {
     const helper = guard.extractPriceWithCurrency;
-    const priceEl = card.querySelector(
+    const prices = card.querySelectorAll(
       '[data-testid*="price"], [class*="price"], [class*="Price"], .web_ui__Text__subtitle'
     );
-    if (priceEl) {
+    for (const priceEl of prices) {
+      if (priceEl.closest('del, s, [class*="original-price"], [class*="shipping"]')) continue;
       const fromEl = helper(priceEl.textContent, { allowBareNumber: false });
       if (fromEl) return fromEl;
     }
-    return helper(card.textContent || '', { allowBareNumber: false });
+    if (card.querySelector('del, s, [class*="original-price"], [class*="shipping"]')) return null;
+    return helper(card.innerText || card.textContent || '', { allowBareNumber: false });
   }
 
   function extractCardTitle(card, fallbackText) {
@@ -60,28 +62,35 @@
     return (raw || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   }
 
-  function scanVintedOrders(lang = 'en') {
+  function scanVintedOrders(lang = 'en', onSkipped = () => {}) {
     const results = [];
     const seen = new Set();
     const onSoldTab = isSoldOrdersPage();
 
     const candidates = Array.from(
       document.querySelectorAll(
-        '[data-order-id], [data-transaction-id], [data-testid*="order"], [data-testid*="transaction"], [data-testid*="conversation"], .web_ui__Cell__cell, [class*="Cell__cell"], a[href*="/my_orders/"], a[href*="/inbox/"], [role="listitem"]'
+        '[data-order-id], [data-transaction-id], [data-testid*="order-card"], [data-testid*="order-row"], [data-testid*="transaction-card"], [data-testid*="conversation-item"], .web_ui__Cell__cell, [class*="Cell__cell"], a[href*="/my_orders/"], a[href*="/inbox/"], a[href*="/transactions/"], [role="listitem"]'
       )
     );
 
-    const cards = candidates.filter(
-      (el) => !candidates.some((other) => other !== el && el.contains(other))
+    // Keep the enclosing order identity and date when a card contains a nested link or cell.
+    const rows = [...new Set(candidates.map(el =>
+      el.closest('[data-order-id], [data-transaction-id]') ||
+      el.closest('[data-order-date], [data-sale-date], [data-sold-date]') ||
+      el.closest('[data-testid="order-card"], [data-testid="order-row"], [data-testid="transaction-card"]') ||
+      el.closest('a[href*="/my_orders/"], a[href*="/inbox/"], a[href*="/transactions/"]') || el
+    ))];
+    const cards = rows.filter(
+      (el) => !rows.some((other) => other !== el && el.contains(other))
     );
 
     cards.forEach((card) => {
-      const text = (card.textContent || '').replace(/\s+/g, ' ').trim();
+      const text = (card.innerText || card.textContent || '').replace(/\s+/g, ' ').trim();
       if (!text || text.length < 4) return;
       if (EXCLUDED_RE.test(text) || PENDING_RE.test(text)) return;
 
       // Never count the user's own purchases in /inbox or /my_orders as DAC7 sales
-      if (!onSoldTab && PURCHASE_RE.test(text)) return;
+      if (PURCHASE_RE.test(text)) return;
 
       // On /my_orders/sold every non-cancelled order row is a sale; elsewhere require a completed/sold keyword
       if (!onSoldTab && !COMPLETED_RE.test(text)) {
@@ -96,18 +105,18 @@
 
       const linkEl = card.matches('a[href]')
         ? card
-        : card.querySelector('a[href*="/my_orders/"], a[href*="/inbox/"], a[href*="/items/"], a[href]');
+        : card.querySelector('a[href*="/my_orders/"], a[href*="/inbox/"], a[href*="/transactions/"]');
       const href = linkEl ? linkEl.getAttribute('href') || '' : '';
       const orderId =
         card.getAttribute('data-order-id') ||
         card.getAttribute('data-transaction-id') ||
-        (href.match(/\/(?:my_orders|inbox|transactions)\/(\d{5,14})/) || [])[1] ||
-        (href.match(/\/(\d{6,14})(?:[/?#]|$)/) || [])[1] ||
+        (href.match(/\/(?:my_orders|inbox|transactions)\/(\d{5,20})(?=[/?#]|$)/) || [])[1] ||
         null;
 
-      const key = orderId || `${title}_${priceInfo.eurAmount}`;
-      if (seen.has(key)) return;
-      seen.add(key);
+      const date = guard.extractSaleDate(card);
+      if (!orderId?.trim() || orderId.trim().length > 100 || !date) return onSkipped();
+      if (seen.has(orderId.trim())) return;
+      seen.add(orderId.trim());
 
       const baseNote =
         lang === 'de' ? 'Automatisch von Vinted erfasst' : 'Automatically scanned from Vinted';
@@ -121,6 +130,7 @@
         reportable: true,
         isEverydayItem: true,
         heldUnderOneYear: false,
+        date,
         externalId: orderId,
         note
       });

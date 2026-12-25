@@ -11,6 +11,7 @@ import {
   getSettings,
   mergeImportedSales,
   normalizeSale,
+  needsScanReview,
   saveSettings,
   updateSale
 } from '../src/shared/storage.js';
@@ -108,8 +109,8 @@ test('full CRUD lifecycle, deduplication, batch insert, import merge, and settin
   // Batch insert with mixed new & duplicate items
   const batch = await addSalesBatch([
     { platform: 'kleinanzeigen', title: 'Fahrrad', sellPrice: 250, externalId: 'ad-1001' },
-    { platform: 'ebay', title: 'Kamera', sellPrice: 400, externalId: 'ord-1' },
-    { platform: 'ebay', title: 'Kamera 2', sellPrice: 400, externalId: 'ord-1' }
+    { platform: 'ebay', title: 'Kamera', sellPrice: 400, date: '2026-03-10', externalId: 'ord-1' },
+    { platform: 'ebay', title: 'Kamera 2', sellPrice: 400, date: '2026-03-10', externalId: 'ord-1' }
   ]);
   assert.equal(batch.added, 1);
   assert.equal(batch.duplicates, 2);
@@ -142,4 +143,33 @@ test('full CRUD lifecycle, deduplication, batch insert, import merge, and settin
   assert.equal(s.warningRatio, 0.5);
   assert.equal(s.showFloatingPill, false);
   assert.equal((await getSettings()).warningRatio, 0.5);
+});
+
+test('old scans require review and a rescan never silently replaces historical data', async () => {
+  installMockChromeStorage();
+  const sale = { platform: 'vinted', title: 'Coat', sellPrice: 80, date: '2025-12-30',
+    note: 'Automatically scanned from Vinted • Orig: 343.35 PLN' };
+  const old = await addSale({ ...sale, date: '2026-01-02' });
+  assert.ok(needsScanReview(old.sale));
+  const scan = { ...sale, externalId: '1234567' };
+  assert.equal((await addSalesBatch([scan])).review, 1);
+  assert.deepEqual(await getSales(), [old.sale]);
+  const reviewed = await updateSale(old.sale.id, { date: sale.date, scanReviewed: true });
+  assert.equal(needsScanReview(reviewed), false);
+  assert.equal((await addSalesBatch([scan])).added, 0);
+  const other = await addSalesBatch([{ ...scan, date: '2026-01-03', externalId: '7654321' }]);
+  assert.equal(other.added, 1);
+  assert.equal(needsScanReview(other.sales[0]), false);
+  assert.equal((await getSales()).length, 2);
+});
+
+test('invalid scanner batches cannot fall back to the current day or save partial results', async () => {
+  installMockChromeStorage();
+  for (const platform of ['ebay', 'vinted']) {
+    const sale = { platform, title: 'Bag', date: '2024-02-29', externalId: '1234567', sellPrice: 23 };
+    for (const invalid of [{ date: null }, { date: '2025-02-29' }, { externalId: '  ' }]) {
+      await assert.rejects(addSalesBatch([sale, { ...sale, ...invalid }]), /date or identifier/);
+      assert.deepEqual(await getSales(), []);
+    }
+  }
 });

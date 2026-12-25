@@ -23,6 +23,17 @@ Under **EU Directive 2021/514 (DAC7)** — implemented across **all 27 EU member
 
 ---
 
+## Scanning eBay and Vinted orders
+
+Open **My eBay → Sold** or **Vinted → My Orders → Sold** and click **Scan**. Only orders loaded on the page are available. A scan needs a readable price, an identifier and an explicit sale or order date including the year. The scanner skips entries with missing dates or identifiers and shows a reminder. Use **+ Sale** to record missing orders manually after checking the order details. The badge shows the current year. Use the dashboard year selector for older orders.
+
+### Upgrading from 0.2.3 or earlier
+
+1. Export a JSON backup before editing your records.
+2. Look for **Review scan** in the dashboard for each year you scanned. The warning uses the original automatic scan note, so check any records whose notes you changed, too.
+3. Compare the entries with your order history. Edit and save the correct date for each sale. Delete only confirmed duplicates. Unreviewed records still count toward totals.
+4. Scan the sold page again. Previously recorded identifiers are skipped. For an older scan without an identifier, a matching platform, title and amount can block a new import until you review the record. After review, the date must also match for the import to be blocked. If two distinct sales match all four fields, verify the order details and add any missing sale manually.
+
 ## Features
 
 - **Per-Platform DAC7 Traffic Light:** Progress bars for **30 sales** and **€2,000 revenue** per calendar year + toolbar badge warning at 80% (configurable).

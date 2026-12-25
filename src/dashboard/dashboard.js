@@ -19,6 +19,7 @@ import {
   getSales,
   getSettings,
   mergeImportedSales,
+  needsScanReview,
   saveSettings,
   updateSale
 } from '../shared/storage.js';
@@ -52,6 +53,7 @@ const els = {
   estgBar: document.getElementById('estgBar'),
   searchInput: document.getElementById('searchInput'),
   platformFilter: document.getElementById('platformFilter'),
+  scanReview: document.getElementById('scanReview'),
   salesBody: document.getElementById('salesBody'),
   addNewBtn: document.getElementById('addNewBtn'),
   addForm: document.getElementById('addForm'),
@@ -207,6 +209,11 @@ function renderTable(lang) {
     );
   }
 
+  const pending = list.filter(needsScanReview);
+  els.scanReview.hidden = !pending.length;
+  els.scanReview.textContent = lang === 'en'
+    ? pending.length + ' older scans may show the scan date. Back up your data, check dates and duplicates, then edit and save each confirmed sale. Delete only confirmed duplicates.'
+    : pending.length + ' ältere Scans können das Scandatum enthalten. Daten sichern, Datum und Doppelungen prüfen, dann jeden bestätigten Verkauf bearbeiten und speichern. Nur bestätigte Duplikate löschen.';
   list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   els.salesBody.innerHTML = '';
 
@@ -250,6 +257,13 @@ function renderTable(lang) {
     const flags = [pmName];
     if (sale.isEverydayItem !== false) flags.push(lang === 'en' ? 'Household' : 'Hausrat');
     if (sale.heldUnderOneYear) flags.push(lang === 'en' ? '< 1 year' : '< 1 Jahr');
+    if (sale.externalId) flags.push('ID ' + sale.externalId);
+    if (needsScanReview(sale)) {
+      const badge = document.createElement('span');
+      badge.className = 'badge warning';
+      badge.textContent = lang === 'en' ? 'Review scan' : 'Scan prüfen';
+      tr.querySelector('.title-cell').append(' ', badge);
+    }
     if (sale.note) flags.push(sale.note);
     tr.querySelector('.note-line').textContent = flags.join(' • ');
 
@@ -401,6 +415,8 @@ async function init() {
       };
 
       if (state.editingId) {
+        const old = state.sales.find(s => s.id === state.editingId);
+        if (old && needsScanReview(old)) payload.scanReviewed = true;
         await updateSale(state.editingId, payload);
         state.sales = await getSales();
       } else {

@@ -26,17 +26,23 @@
       const fromEl = helper(priceEl.textContent, { allowBareNumber: false });
       if (fromEl) return fromEl;
     }
-    return helper(row.textContent || '', { allowBareNumber: false });
+    if (row.querySelector(NON_SALE_PRICE_SELECTOR)) return null;
+    return helper(row.innerText || row.textContent || '', { allowBareNumber: false });
   }
 
   function collectOrderRows() {
     const primary = Array.from(
       document.querySelectorAll(
-        'tr[data-order-id], tr[data-test-id*="order"], tr.order-details, .order-info, .sh-ord-row, [data-testid*="order-row"], [data-testid*="order-card"], .m-order-card, .order-card, [class*="order-card"], [class*="sold-item"]'
+        '[data-order-id], tr[data-test-id*="order"], tr.order-details, .order-info, .sh-ord-row, [data-testid*="order-row"], [data-testid*="order-card"], .m-order-card, .order-card, [class*="order-card"], [class*="sold-item"]'
       )
     );
     if (primary.length > 0) {
-      return primary.filter((el) => !primary.some((other) => other !== el && el.contains(other)));
+      const rows = [...new Set(primary.map(el =>
+        el.closest('[data-order-id]') ||
+        el.closest('[data-order-date], [data-sale-date], [data-sold-date]') ||
+        el.closest('.order-card, .m-order-card, .sh-ord-row, [data-testid="order-row"], [data-testid="order-card"]') || el
+      ))];
+      return rows.filter((el) => !rows.some((other) => other !== el && el.contains(other)));
     }
 
     // Resilient fallback for updated My eBay / Seller Hub DOM layouts
@@ -53,23 +59,23 @@
     return list.filter((el) => !list.some((other) => other !== el && el.contains(other)));
   }
 
-  function scanEbayOrders(lang = 'en') {
+  function scanEbayOrders(lang = 'en', onSkipped = () => {}) {
     const results = [];
     const seen = new Set();
     const rows = collectOrderRows();
 
     rows.forEach((row) => {
-      const text = (row.textContent || '').replace(/\s+/g, ' ').trim();
+      const text = (row.innerText || row.textContent || '').replace(/\s+/g, ' ').trim();
       if (!text || EXCLUDED_RE.test(text)) return;
 
-      const orderLink = row.querySelector('a[href*="/ord/details"], a[href*="orderid="]');
+      const orderLink = row.querySelector('a[href*="/ord/details"], a[href*="orderid="], a[href*="orderId="]');
       const itemLink = row.querySelector('a[href*="/itm/"]');
       const orderHref = (orderLink && orderLink.getAttribute('href')) || '';
 
       // Only use verified order IDs as externalId (never listing IDs, which repeat across multi-quantity sales)
       const orderId =
         row.getAttribute('data-order-id') ||
-        (orderHref.match(/orderid=([0-9-]{8,24})/i) || [])[1] ||
+        (orderHref.match(/[?&]orderid=([0-9-]{8,24})(?=[&#]|$)/i) || [])[1] ||
         (text.match(/\b\d{2}-\d{5}-\d{5}\b/) || [])[0] ||
         null;
 
@@ -84,9 +90,10 @@
       if (!priceInfo) return;
 
       const eurAmount = priceInfo.eurAmount;
-      const key = orderId || `${title}\u0000${eurAmount}`;
-      if (seen.has(key)) return;
-      seen.add(key);
+      const date = guard.extractSaleDate(row);
+      if (!orderId?.trim() || orderId.trim().length > 100 || !date) return onSkipped();
+      if (seen.has(orderId.trim())) return;
+      seen.add(orderId.trim());
 
       const baseNote =
         lang === 'de'
@@ -102,6 +109,7 @@
         reportable: true,
         isEverydayItem: true,
         heldUnderOneYear: false,
+        date,
         externalId: orderId,
         note
       });

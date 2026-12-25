@@ -84,6 +84,7 @@ export function normalizeSale(rawInput) {
     externalId: input.externalId ? String(input.externalId).trim().slice(0, 100) : null,
     platform,
     title: String(input.title || 'Unbenannter Artikel').trim().slice(0, 180) || 'Unbenannter Artikel',
+    ...(input.scanReviewed === true ? { scanReviewed: true } : {}),
     date: isValidIsoDate(input.date) ? input.date : getTodayIso(),
     sellPrice,
     buyPrice,
@@ -127,21 +128,45 @@ export async function addSale(input) {
   return { added: true, duplicate: false, sale: normalized, sales };
 }
 
+// Older scanners stored the scan day and sometimes no order ID. A title/price
+// match warrants review, but is never enough to delete or merge a sale.
+export function needsScanReview(sale) {
+  return !sale.scanReviewed && ['vinted', 'ebay'].includes(sale.platform) &&
+    /^(Automatically scanned from (Vinted|eBay Sold Orders)|Automatisch von (Vinted|eBay-Verkaufsübersicht) erfasst)(?: •|$)/.test(sale.note || '');
+}
+
+function reviewKey(sale) {
+  return JSON.stringify([sale.platform, String(sale.title || '').trim().toLowerCase(), sale.sellPrice]);
+}
+
 export async function addSalesBatch(items) {
   const sales = await getSales();
   const existingExt = new Set(
     sales.filter((s) => s.externalId).map((s) => `${s.platform}:${s.externalId}`)
   );
 
+  const legacy = new Set(sales.filter(s => !s.externalId && needsScanReview(s)).map(reviewKey));
+  const confirmed = new Set(sales.filter(s => !s.externalId && s.scanReviewed)
+    .map(s => reviewKey(s) + s.date));
   let added = 0;
   let duplicates = 0;
+  let review = 0;
 
   for (const item of items || []) {
     const normalized = normalizeSale(item);
+    const strictScan = ['vinted', 'ebay'].includes(normalized.platform);
+    if (strictScan && (!isValidIsoDate(item.date) || !normalized.externalId || String(item.externalId).trim().length > 100)) {
+      throw new Error('Missing or invalid sale date or identifier.');
+    }
     if (normalized.externalId && existingExt.has(`${normalized.platform}:${normalized.externalId}`)) {
       duplicates += 1;
       continue;
     }
+    if (strictScan && (legacy.has(reviewKey(normalized)) || confirmed.has(reviewKey(normalized) + normalized.date))) {
+      review += 1;
+      continue;
+    }
+    if (strictScan) normalized.scanReviewed = true;
     sales.unshift(normalized);
     if (normalized.externalId) {
       existingExt.add(`${normalized.platform}:${normalized.externalId}`);
@@ -152,7 +177,7 @@ export async function addSalesBatch(items) {
   if (added > 0) {
     await saveSales(sales);
   }
-  return { added, duplicates, sales };
+  return { added, duplicates, review, sales };
 }
 
 export async function updateSale(id, patch) {

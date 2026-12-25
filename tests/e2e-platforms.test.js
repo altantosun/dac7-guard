@@ -481,7 +481,7 @@ test('E2E [eBay]: Seller Hub (DE/EUR), My eBay Sold (PL/PLN) & My eBay (UK/GBP)'
     uiLang: 'de-DE',
     buildDom(body, h) {
       const tr = h('tr', {
-        attrs: { 'data-order-id': '01-11111-22222' },
+        attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', 'data-order-id': '01-11111-22222' },
         textContent: 'Sony Kamera A6400 620,00 € Bezahlt',
         children: [
           h('a', { attrs: { href: '/itm/123456789012' }, textContent: 'Sony Kamera A6400' }),
@@ -503,7 +503,7 @@ test('E2E [eBay]: Seller Hub (DE/EUR), My eBay Sold (PL/PLN) & My eBay (UK/GBP)'
       const main = h('main');
       main.appendChild(
         h('article', {
-          attrs: { class: 'sold-card' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', class: 'sold-card' },
           textContent: 'Garmin Fenix 7 04-55555-66666 1 000,00 zł Sprzedano',
           children: [
             h('a', { attrs: { href: '/itm/295123456789' }, textContent: 'Garmin Fenix 7' }),
@@ -513,7 +513,7 @@ test('E2E [eBay]: Seller Hub (DE/EUR), My eBay Sold (PL/PLN) & My eBay (UK/GBP)'
       );
       main.appendChild(
         h('article', {
-          attrs: { class: 'sold-card' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', class: 'sold-card' },
           textContent: 'Anulowane zamówienie 04-99999-00000 300,00 zł Anulowano',
           children: [
             h('a', { attrs: { href: '/itm/295999999999' }, textContent: 'Anulowane zamówienie' }),
@@ -538,7 +538,7 @@ test('E2E [eBay]: Seller Hub (DE/EUR), My eBay Sold (PL/PLN) & My eBay (UK/GBP)'
       const main = h('main');
       main.appendChild(
         h('article', {
-          attrs: { class: 'order-card' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', class: 'order-card' },
           textContent: 'Lego Star Wars 07-33333-44444 £100.00 Paid',
           children: [
             h('a', { attrs: { href: '/itm/334455667788' }, textContent: 'Lego Star Wars' }),
@@ -566,7 +566,7 @@ test('E2E [Vinted]: Polish vinted.pl/my_orders/sold, German vinted.de, French vi
     buildDom(body, h) {
       body.appendChild(
         h('a', {
-          attrs: { href: '/inbox/900100200', class: 'web_ui__Cell__cell' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', href: '/inbox/900100200', class: 'web_ui__Cell__cell' },
           textContent: 'iPhone 13 128GB Zakończono 200,00 zł',
           children: [
             h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'iPhone 13 128GB' }),
@@ -576,7 +576,7 @@ test('E2E [Vinted]: Polish vinted.pl/my_orders/sold, German vinted.de, French vi
       );
       body.appendChild(
         h('a', {
-          attrs: { href: '/inbox/900100201', class: 'web_ui__Cell__cell' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', href: '/inbox/900100201', class: 'web_ui__Cell__cell' },
           textContent: 'Buty 42 Anulowano 90,00 zł',
           children: [
             h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Buty 42' }),
@@ -598,7 +598,7 @@ test('E2E [Vinted]: Polish vinted.pl/my_orders/sold, German vinted.de, French vi
     buildDom(body, h) {
       body.appendChild(
         h('a', {
-          attrs: { href: '/inbox/900100300', class: 'web_ui__Cell__cell' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', href: '/inbox/900100300', class: 'web_ui__Cell__cell' },
           textContent: 'Manteau laine Vendu • Livré 55,00 €',
           children: [
             h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Manteau laine' }),
@@ -792,7 +792,7 @@ test('E2E [Hardening]: Vinted skips own purchases/reserved, eBay ignores listing
     buildDom(body, h) {
       body.appendChild(
         h('a', {
-          attrs: { href: '/inbox/500001', class: 'web_ui__Cell__cell' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', href: '/inbox/500001', class: 'web_ui__Cell__cell' },
           textContent: 'Bluza Nike Kupione Dostarczono 100,00 zł',
           children: [
             h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Bluza Nike' }),
@@ -802,7 +802,7 @@ test('E2E [Hardening]: Vinted skips own purchases/reserved, eBay ignores listing
       );
       body.appendChild(
         h('a', {
-          attrs: { href: '/inbox/500002', class: 'web_ui__Cell__cell' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', href: '/inbox/500002', class: 'web_ui__Cell__cell' },
           textContent: 'Kurtka Zarezerwowane 150,00 zł',
           children: [
             h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Kurtka' }),
@@ -812,7 +812,7 @@ test('E2E [Hardening]: Vinted skips own purchases/reserved, eBay ignores listing
       );
       body.appendChild(
         h('a', {
-          attrs: { href: '/inbox/500003', class: 'web_ui__Cell__cell' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', href: '/inbox/500003', class: 'web_ui__Cell__cell' },
           textContent: 'Buty Adidas Sprzedano 200,00 zł',
           children: [
             h('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Buty Adidas' }),
@@ -834,7 +834,7 @@ test('E2E [Hardening]: Vinted skips own purchases/reserved, eBay ignores listing
       const main = h('main');
       main.appendChild(
         h('article', {
-          attrs: { class: 'sold-card' },
+          attrs: { 'data-order-date': new Date().getFullYear() + '-01-01', class: 'sold-card' },
           children: [
             h('a', { attrs: { href: '/itm/123456789012' }, textContent: 'USB-C Kabel' }),
             h('del', { children: [h('span', { attrs: { class: 'price' }, textContent: '29,99 €' })] }),
@@ -846,9 +846,8 @@ test('E2E [Hardening]: Vinted skips own purchases/reserved, eBay ignores listing
     }
   });
   const eRes = await ebayNoOrderId.runScanAndSave();
-  assert.equal(eRes.added, 1);
-  assert.equal(eRes.items[0].externalId, null);
-  assert.equal(eRes.items[0].sellPrice, 19.99);
+  assert.equal(eRes.added, 0);
+  assert.equal(eRes.items.length, 0);
 
   // 3. Service Worker rejects oversized batch (> 500) and invalid platform
   const bigBatch = Array.from({ length: 501 }, (_, i) => ({ platform: 'ebay', title: `Item ${i}`, sellPrice: 10 }));
@@ -871,3 +870,49 @@ test('E2E [Hardening]: Vinted skips own purchases/reserved, eBay ignores listing
   assert.equal(normalizeSale({ platform: 'leboncoin', title: 'Test', sellPrice: 50 }).reportable, false);
   assert.equal(normalizeSale({ platform: 'etsy', title: 'Test', sellPrice: 50 }).paymentMethod, 'platform');
 });
+
+for (const platform of ['vinted', 'ebay']) {
+  test(platform + ' scans preserve historical dates, skip uncertain rows and stay stable on rescan', async () => {
+    resetExtensionState();
+    const year = new Date().getFullYear();
+    const page = await mountMarketplacePage({
+      url: platform === 'vinted' ? 'https://www.vinted.pl/my_orders/sold' : 'https://www.ebay.pl/mys/sold',
+      uiLang: 'pl-PL',
+      buildDom(body, h) {
+        function addRow(id, date) {
+          const attrs = { class: 'order-card web_ui__Cell__cell' };
+          if (id) attrs['data-order-id'] = id;
+          if (date) attrs['data-order-date'] = date;
+          body.appendChild(h('article', {
+            attrs,
+            children: [
+              h('h4', { textContent: 'USB-C Kabel' }),
+              h('span', { attrs: { class: 'order-info web_ui__Cell__cell' }, textContent: 'Sprzedano' }),
+              h('del', { children: [h('span', { attrs: { class: 'original-price' }, textContent: '29,99 €' })] }),
+              h('span', { attrs: { class: 'total-price web_ui__Text__subtitle' }, textContent: '19,99 €' })
+            ]
+          }));
+        }
+        addRow('111111', '31.12.' + (year - 1));
+        addRow('222222', '1 sty ' + year);
+        addRow('333333', '1 sty ' + year);
+        addRow('333333', '1 sty ' + year);
+        addRow('444444', '31.02.' + year);
+        addRow('555555', null);
+        addRow(null, '1 sty ' + year);
+      }
+    });
+    let skipped = 0;
+    page.widgetOpts.onScanPage('en', () => skipped++);
+    assert.equal(skipped, 3);
+    const first = await page.runScanAndSave();
+    assert.equal(first.added, 3);
+    assert.equal(first.items[0].date, (year - 1) + '-12-31');
+    assert.equal(first.stats.reportableCount, 2);
+    assert.equal(first.stats.reportableRevenue, 39.98);
+    const second = await page.runScanAndSave();
+    assert.equal(second.added, 0);
+    assert.equal(second.duplicates, 3);
+    assert.equal(second.stats.reportableRevenue, 39.98);
+  });
+}

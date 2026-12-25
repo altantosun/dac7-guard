@@ -208,7 +208,7 @@ test('vinted.js scans Polish vinted.pl/my_orders/sold, converts PLN, and skips c
 
   // Build mock Polish Vinted sold order cards
   const card1 = createMockElement('a', {
-    attrs: { href: '/inbox/987654321', class: 'web_ui__Cell__cell' },
+    attrs: { 'data-order-date': '2024-12-31T23:45:00-05:00', href: '/inbox/987654321', class: 'web_ui__Cell__cell' },
     textContent: 'iPhone 13 128GB Zakończono 150,00 zł',
     children: [
       createMockElement('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'iPhone 13 128GB' }),
@@ -216,7 +216,7 @@ test('vinted.js scans Polish vinted.pl/my_orders/sold, converts PLN, and skips c
     ]
   });
   const cardCancelled = createMockElement('a', {
-    attrs: { href: '/inbox/111222333', class: 'web_ui__Cell__cell' },
+    attrs: { 'data-order-date': '2024-12-31', href: '/inbox/111222333', class: 'web_ui__Cell__cell' },
     textContent: 'Stara kurtka Anulowano 80,00 zł',
     children: [
       createMockElement('h4', { attrs: { class: 'web_ui__Text__title' }, textContent: 'Stara kurtka' }),
@@ -232,6 +232,7 @@ test('vinted.js scans Polish vinted.pl/my_orders/sold, converts PLN, and skips c
 
   const items = capturedOpts.onScanPage('en');
   assert.equal(items.length, 1);
+  assert.equal(items[0].date, '2024-12-31');
   assert.equal(items[0].platform, 'vinted');
   assert.equal(items[0].title, 'iPhone 13 128GB');
   assert.equal(items[0].sellPrice, 34.95);
@@ -255,7 +256,7 @@ test('ebay.js scans modern My eBay Sold fallback layout on ebay.pl and skips can
   const main = createMockElement('main');
   const row1 = createMockElement('article', {
     attrs: { class: 'sold-card' },
-    textContent: 'Sony WH-1000XM4 04-12345-67890 450,00 zł Sprzedano',
+    textContent: 'Sony WH-1000XM4 04-12345-67890 450,00 zł Sprzedano 7 stycznia 2025',
     children: [
       createMockElement('a', {
         attrs: { href: '/itm/295123456789' },
@@ -266,7 +267,7 @@ test('ebay.js scans modern My eBay Sold fallback layout on ebay.pl and skips can
   });
   const rowCancelled = createMockElement('article', {
     attrs: { class: 'sold-card' },
-    textContent: 'Broken Watch 04-99999-11111 100,00 zł Anulowano',
+    textContent: 'Broken Watch 04-99999-11111 100,00 zł Anulowano Sprzedano 7 stycznia 2025',
     children: [
       createMockElement('a', {
         attrs: { href: '/itm/295999999999' },
@@ -284,6 +285,7 @@ test('ebay.js scans modern My eBay Sold fallback layout on ebay.pl and skips can
 
   const items = capturedOpts.onScanPage('en');
   assert.equal(items.length, 1);
+  assert.equal(items[0].date, '2025-01-07');
   assert.equal(items[0].platform, 'ebay');
   assert.equal(items[0].title, 'Sony WH-1000XM4');
   assert.equal(items[0].externalId, '04-12345-67890');
@@ -357,4 +359,26 @@ test('overlay-widget renders English labels for Polish/non-DE browser and German
   });
   await deWidget.refresh();
   assert.equal(deWidget.getLang(), 'de');
+});
+
+test('scan dates use explicit sale fields and labels, never delivery or message timestamps', () => {
+  const { ctx } = loadOverlay();
+  const { extractSaleDate } = ctx.window.__DAC7_GUARD_WIDGET__;
+  for (const [textContent, expected] of [
+    ['Data sprzedaży: 29 lutego 2024', '2024-02-29'],
+    ['Sprzedano 10 paź 2025', '2025-10-10'],
+    ['Verkauft am 3. März 2025', '2025-03-03'],
+    ['Sold on Dec 31, 2025', '2025-12-31'],
+    ['Order date: 01/02/2025', '2025-02-01'],
+    ['Sold 29 Feb 2025', null],
+    ['Delivered 10/10/2025', null],
+    ['Sold yesterday', null],
+    ['Unsold 01/02/2025', null]
+  ]) {
+    assert.equal(extractSaleDate(createMockElement('article', { textContent })), expected, textContent);
+  }
+  const time = createMockElement('time', { attrs: { datetime: '2025-12-31T23:20:00-04:00' } });
+  assert.equal(extractSaleDate(createMockElement('article', { children: [time] })), null);
+  const field = createMockElement('div', { attrs: { class: 'sold-date' }, children: [time] });
+  assert.equal(extractSaleDate(createMockElement('article', { children: [field] })), '2025-12-31');
 });
