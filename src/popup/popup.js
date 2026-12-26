@@ -1,7 +1,6 @@
 import {
   DAC7_MAX_REVENUE_EUR,
   DAC7_MAX_TRANSACTIONS,
-  ESTG_PROFIT_EXEMPTION_EUR,
   PLATFORMS,
   calculatePlatformStats,
   calculateTaxSummary,
@@ -12,7 +11,7 @@ import {
   getTodayIso,
   isSaleReportable
 } from '../shared/rules.js';
-import { addSale, deleteSale, getSales, getSettings } from '../shared/storage.js';
+import { addSale, deleteSale, getSales, getSettings, saveSettings } from '../shared/storage.js';
 import { buildCsv, triggerDownload } from '../shared/export.js';
 import { applyI18n, detectLocale, t } from '../shared/i18n.js';
 
@@ -24,6 +23,8 @@ const state = {
 };
 
 const els = {
+  pillDisabledNotice: document.getElementById('pillDisabledNotice'),
+  enablePillBtn: document.getElementById('enablePillBtn'),
   yearSelect: document.getElementById('yearSelect'),
   platformTabs: document.getElementById('platformTabs'),
   platformTitle: document.getElementById('platformTitle'),
@@ -50,7 +51,7 @@ function populateYears() {
   const years = new Set([current, current - 1, current - 2]);
   for (const s of state.sales) {
     const y = Number(String(s.date || '').slice(0, 4));
-    if (y >= 2023 && y <= current + 1) years.add(y);
+    if (y >= 2020 && y <= current + 1) years.add(y);
   }
   const sorted = [...years].sort((a, b) => b - a);
   els.yearSelect.innerHTML = sorted
@@ -59,6 +60,7 @@ function populateYears() {
 }
 
 function renderTabs(lang) {
+  const prevScroll = els.platformTabs.scrollLeft || 0;
   els.platformTabs.innerHTML = '';
   for (const p of Object.values(PLATFORMS)) {
     const btn = document.createElement('button');
@@ -74,11 +76,15 @@ function renderTabs(lang) {
     });
     els.platformTabs.appendChild(btn);
   }
+  els.platformTabs.scrollLeft = prevScroll;
 }
 
-function statusText(status, lang) {
+function statusText(status, lang, warningRatio = 0.8) {
   if (status === 'exceeded') return t('exceeded', lang);
-  if (status === 'warning') return t('warning', lang);
+  if (status === 'warning') {
+    const pct = Math.round(warningRatio * 100);
+    return lang === 'en' ? `Warning (≥${pct}%)` : `Achtung (≥${pct} %)`;
+  }
   return t('underLimit', lang);
 }
 
@@ -86,6 +92,9 @@ function render() {
   const lang = detectLocale(state.settings?.language || 'auto');
   renderTabs(lang);
   applyI18n(document, lang);
+  if (els.pillDisabledNotice) {
+    els.pillDisabledNotice.classList.toggle('hidden', state.settings?.showFloatingPill !== false);
+  }
   const warningRatio = state.settings?.warningRatio ?? 0.8;
   const platformName = getPlatformDisplayName(state.platform, lang);
   const stats = calculatePlatformStats(state.sales, state.year, state.platform, warningRatio);
@@ -93,17 +102,19 @@ function render() {
 
   els.platformTitle.textContent = platformName;
   els.platformSub.textContent = `${state.year} • EU DAC7 / PStTG`;
-  els.statusBadge.textContent = statusText(stats.status, lang);
+  els.statusBadge.textContent = statusText(stats.status, lang, warningRatio);
   els.statusBadge.className = `badge ${stats.status}`;
   els.toggleAddBtn.textContent = t('quickAddBtn', lang);
 
+  const txWarn = stats.reportableCount / DAC7_MAX_TRANSACTIONS >= warningRatio;
+  const revWarn = stats.reportableRevenue / DAC7_MAX_REVENUE_EUR >= warningRatio;
   els.txLabel.textContent = `${stats.reportableCount} / ${DAC7_MAX_TRANSACTIONS}`;
   els.txBar.style.width = `${stats.txProgressPct}%`;
-  els.txBar.className = `bar-fill ${stats.reportableCount >= DAC7_MAX_TRANSACTIONS ? 'exceeded' : stats.txProgressPct >= warningRatio * 100 ? 'warning' : ''}`;
+  els.txBar.className = `bar-fill ${stats.reportableCount >= DAC7_MAX_TRANSACTIONS ? 'exceeded' : txWarn ? 'warning' : ''}`;
 
   els.revLabel.textContent = `${formatEur(stats.reportableRevenue)} / ${formatEur(DAC7_MAX_REVENUE_EUR)}`;
   els.revBar.style.width = `${stats.revenueProgressPct}%`;
-  els.revBar.className = `bar-fill ${stats.reportableRevenue > DAC7_MAX_REVENUE_EUR ? 'exceeded' : stats.revenueProgressPct >= warningRatio * 100 ? 'warning' : ''}`;
+  els.revBar.className = `bar-fill ${stats.reportableRevenue > DAC7_MAX_REVENUE_EUR ? 'exceeded' : revWarn ? 'warning' : ''}`;
 
   if (stats.nonReportableCount > 0) {
     els.nonReportableNote.textContent =
@@ -114,13 +125,14 @@ function render() {
     els.nonReportableNote.textContent = getPlatformHint(state.platform, lang);
   }
 
-  els.estgLabel.textContent = `${formatEur(tax.taxableShortTermProfit)} / ${formatEur(ESTG_PROFIT_EXEMPTION_EUR)}`;
+  els.estgLabel.textContent = `${formatEur(tax.taxableShortTermProfit)} / ${formatEur(tax.exemptionLimit)}`;
   els.estgBar.style.width = `${tax.profitProgressPct}%`;
   els.estgBar.className = `bar-fill ${tax.status === 'ok' ? '' : tax.status}`;
 
-  // Recent sales list for selected year & platform
+  // Recent sales list for selected year & platform (sorted newest date first)
   const platformSales = filterSalesByYear(state.sales, state.year)
     .filter((s) => s.platform === state.platform)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .slice(0, 6);
 
   els.recentList.innerHTML = '';
@@ -185,6 +197,13 @@ async function init() {
   populateYears();
   render();
 
+  if (els.enablePillBtn) {
+    els.enablePillBtn.addEventListener('click', async () => {
+      state.settings = await saveSettings({ showFloatingPill: true });
+      render();
+    });
+  }
+
   els.yearSelect.addEventListener('change', () => {
     state.year = Number(els.yearSelect.value);
     render();
@@ -247,8 +266,12 @@ async function init() {
   els.openDashboardBtn.addEventListener('click', openDash);
   els.footerDashBtn.addEventListener('click', openDash);
 
-  chrome.storage.onChanged.addListener(async () => {
+  let storageSyncSequence = 0;
+  chrome.storage.onChanged.addListener(async (_changes, areaName) => {
+    if (areaName && areaName !== 'local') return;
+    const seq = ++storageSyncSequence;
     const [freshSales, freshSettings] = await Promise.all([getSales(), getSettings()]);
+    if (seq !== storageSyncSequence) return;
     state.sales = freshSales;
     state.settings = freshSettings;
     populateYears();

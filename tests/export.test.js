@@ -45,6 +45,12 @@ test('buildCsv neutralizes Excel formula injection in text fields but keeps nega
   assert.ok(csv.includes(`"'=CMD|""/C calc""!A0"`));
   assert.ok(csv.includes("' +SUM(A1:A2)"));
   assert.ok(csv.includes(';10,00;50,00;-40,00;'));
+
+  const commaBypass = buildCsv(
+    [{ date: '2026-06-02', platform: 'vinted', title: 'Jacket,=HYPERLINK("https://evil")', sellPrice: 20, paymentMethod: 'platform', reportable: true }],
+    2026
+  );
+  assert.ok(commaBypass.includes(`"Jacket,=HYPERLINK(""https://evil"")"`), 'Comma in text field must be quoted');
 });
 
 test('buildJsonBackup and parseJsonBackup round-trip cleanly', () => {

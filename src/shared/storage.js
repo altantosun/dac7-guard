@@ -7,6 +7,17 @@ import { DEFAULT_WARNING_RATIO, PAYMENT_METHODS, PLATFORMS, clampWarningRatio, g
 
 const STORAGE_KEY_SALES = 'dac7_guard_sales_v1';
 const STORAGE_KEY_SETTINGS = 'dac7_guard_settings_v1';
+const MAX_IMPORT_ITEMS = 25000;
+
+let fallbackLockChain = Promise.resolve();
+async function withStorageLock(fn) {
+  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    return navigator.locks.request('dac7_guard_storage', fn);
+  }
+  const run = fallbackLockChain.then(fn, fn);
+  fallbackLockChain = run.catch(() => {});
+  return run;
+}
 
 export const DEFAULT_SETTINGS = {
   warningRatio: DEFAULT_WARNING_RATIO,
@@ -110,22 +121,24 @@ export async function saveSales(sales) {
 }
 
 export async function addSale(input) {
-  const sales = await getSales();
-  const normalized = normalizeSale(input);
+  return withStorageLock(async () => {
+    const sales = await getSales();
+    const normalized = normalizeSale(input);
 
-  // Prevent duplicates when scanning platform pages by externalId
-  if (normalized.externalId) {
-    const existing = sales.find(
-      (s) => s.platform === normalized.platform && s.externalId === normalized.externalId
-    );
-    if (existing) {
-      return { added: false, duplicate: true, sale: existing, sales };
+    // Prevent duplicates when scanning platform pages by externalId
+    if (normalized.externalId) {
+      const existing = sales.find(
+        (s) => s.platform === normalized.platform && s.externalId === normalized.externalId
+      );
+      if (existing) {
+        return { added: false, duplicate: true, sale: existing, sales };
+      }
     }
-  }
 
-  sales.unshift(normalized);
-  await saveSales(sales);
-  return { added: true, duplicate: false, sale: normalized, sales };
+    sales.unshift(normalized);
+    await saveSales(sales);
+    return { added: true, duplicate: false, sale: normalized, sales };
+  });
 }
 
 // Older scanners stored the scan day and sometimes no order ID. A title/price
@@ -140,104 +153,125 @@ function reviewKey(sale) {
 }
 
 export async function addSalesBatch(items) {
-  const sales = await getSales();
-  const existingExt = new Set(
-    sales.filter((s) => s.externalId).map((s) => `${s.platform}:${s.externalId}`)
-  );
+  return withStorageLock(async () => {
+    const sales = await getSales();
+    const existingExt = new Set(
+      sales.filter((s) => s.externalId).map((s) => `${s.platform}:${s.externalId}`)
+    );
 
-  const legacy = new Set(sales.filter(s => !s.externalId && needsScanReview(s)).map(reviewKey));
-  const confirmed = new Set(sales.filter(s => !s.externalId && s.scanReviewed)
-    .map(s => reviewKey(s) + s.date));
-  let added = 0;
-  let duplicates = 0;
-  let review = 0;
+    const legacy = new Set(sales.filter(s => !s.externalId && needsScanReview(s)).map(reviewKey));
+    const confirmed = new Set(sales.filter(s => !s.externalId && s.scanReviewed)
+      .map(s => reviewKey(s) + s.date));
+    let added = 0;
+    let duplicates = 0;
+    let review = 0;
 
-  for (const item of items || []) {
-    const normalized = normalizeSale(item);
-    const strictScan = ['vinted', 'ebay'].includes(normalized.platform);
-    if (strictScan && (!isValidIsoDate(item.date) || !normalized.externalId || String(item.externalId).trim().length > 100)) {
-      throw new Error('Missing or invalid sale date or identifier.');
+    for (const item of items || []) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const normalized = normalizeSale(item);
+      const strictScan = ['vinted', 'ebay'].includes(normalized.platform);
+      if (strictScan && (!isValidIsoDate(item.date) || !normalized.externalId || String(item.externalId).trim().length > 100)) {
+        throw new Error('Missing or invalid sale date or identifier.');
+      }
+      if (normalized.externalId && existingExt.has(`${normalized.platform}:${normalized.externalId}`)) {
+        duplicates += 1;
+        continue;
+      }
+      if (strictScan && (legacy.has(reviewKey(normalized)) || confirmed.has(reviewKey(normalized) + normalized.date))) {
+        review += 1;
+        continue;
+      }
+      if (strictScan) normalized.scanReviewed = true;
+      sales.unshift(normalized);
+      if (normalized.externalId) {
+        existingExt.add(`${normalized.platform}:${normalized.externalId}`);
+      }
+      added += 1;
     }
-    if (normalized.externalId && existingExt.has(`${normalized.platform}:${normalized.externalId}`)) {
-      duplicates += 1;
-      continue;
-    }
-    if (strictScan && (legacy.has(reviewKey(normalized)) || confirmed.has(reviewKey(normalized) + normalized.date))) {
-      review += 1;
-      continue;
-    }
-    if (strictScan) normalized.scanReviewed = true;
-    sales.unshift(normalized);
-    if (normalized.externalId) {
-      existingExt.add(`${normalized.platform}:${normalized.externalId}`);
-    }
-    added += 1;
-  }
 
-  if (added > 0) {
-    await saveSales(sales);
-  }
-  return { added, duplicates, review, sales };
+    if (added > 0) {
+      await saveSales(sales);
+    }
+    return { added, duplicates, review, sales };
+  });
 }
 
 export async function updateSale(id, patch) {
-  const sales = await getSales();
-  const idx = sales.findIndex((s) => s.id === id);
-  if (idx === -1) return null;
+  return withStorageLock(async () => {
+    const sales = await getSales();
+    const idx = sales.findIndex((s) => s.id === id);
+    if (idx === -1) return null;
 
-  const current = sales[idx];
-  const changes = patch && typeof patch === 'object' ? { ...patch } : {};
-  const candidate = { ...current, ...changes, id: current.id, createdAt: current.createdAt };
-  if (
-    hasOwn(changes, 'paymentMethod') &&
-    changes.paymentMethod !== current.paymentMethod &&
-    !hasOwn(changes, 'reportable')
-  ) {
-    delete candidate.reportable;
-  }
+    const current = sales[idx];
+    const changes = patch && typeof patch === 'object' ? { ...patch } : {};
+    const candidate = { ...current, ...changes, id: current.id, createdAt: current.createdAt };
+    if (
+      hasOwn(changes, 'paymentMethod') &&
+      changes.paymentMethod !== current.paymentMethod &&
+      !hasOwn(changes, 'reportable')
+    ) {
+      delete candidate.reportable;
+    }
 
-  const updated = normalizeSale(candidate);
-  sales[idx] = updated;
-  await saveSales(sales);
-  return updated;
+    const updated = normalizeSale(candidate);
+    sales[idx] = updated;
+    await saveSales(sales);
+    return updated;
+  });
 }
 
 export async function deleteSale(id) {
-  const sales = await getSales();
-  const filtered = sales.filter((s) => s.id !== id);
-  await saveSales(filtered);
-  return filtered;
+  return withStorageLock(async () => {
+    const sales = await getSales();
+    const filtered = sales.filter((s) => s.id !== id);
+    await saveSales(filtered);
+    return filtered;
+  });
 }
 
 export async function mergeImportedSales(importedList) {
-  const existing = await getSales();
-  const existingIds = new Set(existing.map((s) => s.id));
-  const existingExt = new Set(
-    existing.filter((s) => s.externalId).map((s) => `${s.platform}:${s.externalId}`)
-  );
+  return withStorageLock(async () => {
+    if (!Array.isArray(importedList)) {
+      throw new Error('Ungültige Verkaufsliste.');
+    }
+    if (importedList.length > MAX_IMPORT_ITEMS) {
+      throw new Error(`Import exceeds maximum of ${MAX_IMPORT_ITEMS} entries.`);
+    }
 
-  let addedCount = 0;
-  const merged = [...existing];
+    const existing = await getSales();
+    const existingIds = new Set(existing.map((s) => s.id));
+    const existingExt = new Set(
+      existing.filter((s) => s.externalId).map((s) => `${s.platform}:${s.externalId}`)
+    );
 
-  for (const raw of importedList || []) {
-    if (!raw || typeof raw !== 'object') continue;
-    const norm = normalizeSale(raw);
-    if (existingIds.has(norm.id)) continue;
-    if (norm.externalId && existingExt.has(`${norm.platform}:${norm.externalId}`)) continue;
+    let addedCount = 0;
+    const merged = [...existing];
 
-    merged.push(norm);
-    existingIds.add(norm.id);
-    if (norm.externalId) existingExt.add(`${norm.platform}:${norm.externalId}`);
-    addedCount += 1;
-  }
+    for (const raw of importedList) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const hasTitle = typeof raw.title === 'string' && raw.title.trim().length > 0;
+      const hasPrice = raw.sellPrice !== undefined && raw.sellPrice !== null && raw.sellPrice !== '' && Number.isFinite(Number(raw.sellPrice));
+      if (!hasTitle && !hasPrice) continue;
+      const norm = normalizeSale(raw);
+      if (existingIds.has(norm.id)) continue;
+      if (norm.externalId && existingExt.has(`${norm.platform}:${norm.externalId}`)) continue;
 
-  merged.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  await saveSales(merged);
-  return { addedCount, totalCount: merged.length };
+      merged.push(norm);
+      existingIds.add(norm.id);
+      if (norm.externalId) existingExt.add(`${norm.platform}:${norm.externalId}`);
+      addedCount += 1;
+    }
+
+    merged.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    await saveSales(merged);
+    return { addedCount, totalCount: merged.length };
+  });
 }
 
 export async function clearAllSales() {
-  await saveSales([]);
+  return withStorageLock(async () => {
+    await saveSales([]);
+  });
 }
 
 function sanitizeLanguage(lang) {
@@ -257,15 +291,17 @@ export async function getSettings() {
 }
 
 export async function saveSettings(patch) {
-  const current = await getSettings();
-  const merged = { ...current, ...(patch && typeof patch === 'object' ? patch : {}) };
-  const updated = {
-    ...merged,
-    warningRatio: clampWarningRatio(merged.warningRatio),
-    showFloatingPill: merged.showFloatingPill !== false,
-    captureDeletePrompt: merged.captureDeletePrompt !== false,
-    language: sanitizeLanguage(merged.language)
-  };
-  await chrome.storage.local.set({ [STORAGE_KEY_SETTINGS]: updated });
-  return updated;
+  return withStorageLock(async () => {
+    const current = await getSettings();
+    const merged = { ...current, ...(patch && typeof patch === 'object' ? patch : {}) };
+    const updated = {
+      ...merged,
+      warningRatio: clampWarningRatio(merged.warningRatio),
+      showFloatingPill: merged.showFloatingPill !== false,
+      captureDeletePrompt: merged.captureDeletePrompt !== false,
+      language: sanitizeLanguage(merged.language)
+    };
+    await chrome.storage.local.set({ [STORAGE_KEY_SETTINGS]: updated });
+    return updated;
+  });
 }

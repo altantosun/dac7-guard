@@ -143,7 +143,8 @@ chrome.runtime.onStartup.addListener(() => {
   void refreshBadge();
 });
 
-chrome.storage.onChanged.addListener(() => {
+chrome.storage.onChanged.addListener((_changes, areaName) => {
+  if (areaName && areaName !== 'local') return;
   void refreshBadge();
 });
 
@@ -192,7 +193,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       try {
         const platform = sanitizePlatform(message.platform);
-        const items = validateBatchPayload(message.payload);
+        const items = validateBatchPayload(message.payload).map((item) => {
+          if (!hasOwn(item, 'platform')) return { ...item, platform };
+          if (item.platform !== platform) {
+            throw new RequestError('Batch item platform mismatch.');
+          }
+          return item;
+        });
         const { added, duplicates, review, sales } = await enqueueWrite(() => addSalesBatch(items));
         await refreshBadge();
         const settings = await getSettings();
@@ -208,7 +215,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'DAC7_OPEN_DASHBOARD') {
     try {
-      chrome.runtime.openOptionsPage();
+      const maybePromise = chrome.runtime.openOptionsPage();
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise.then(
+          () => respond({ ok: true }),
+          (err) => respond({ ok: false, error: String(err) })
+        );
+        return true;
+      }
       respond({ ok: true });
     } catch (err) {
       respond({ ok: false, error: String(err) });

@@ -25,6 +25,8 @@ test('parseGermanPrice parses EU & EN formats (DE, FR space/NBSP, EN comma-thous
   assert.equal(parseGermanPrice('Free'), 0);
   assert.equal(parseGermanPrice('VB'), null);
   assert.equal(parseGermanPrice(''), null);
+  assert.equal(parseGermanPrice('-50 €'), null);
+  assert.equal(parseGermanPrice('iPhone 13 450,00 €'), 13);
 });
 
 test('calculatePlatformStats separates reportable and non-reportable Kleinanzeigen sales', () => {
@@ -90,6 +92,14 @@ test('calculateTaxSummary tracks § 23 EStG 1.000 EUR exemption and offsets shor
   assert.equal(tax.exemptionLimit, ESTG_PROFIT_EXEMPTION_EUR);
   assert.equal(tax.remainingExemption, 150);
   assert.equal(tax.status, 'warning');
+
+  // § 23 EStG threshold was 600 EUR in 2023 (raised to 1,000 EUR starting 2024)
+  const tax2023 = calculateTaxSummary(
+    [{ platform: 'ebay', date: '2023-05-01', sellPrice: 800, buyPrice: 100, isEverydayItem: false, heldUnderOneYear: true }],
+    2023
+  );
+  assert.equal(tax2023.exemptionLimit, 600);
+  assert.equal(tax2023.status, 'exceeded');
 });
 
 test('computeOverallBadge picks worst platform status', () => {
@@ -100,6 +110,14 @@ test('computeOverallBadge picks worst platform status', () => {
   const badge = computeOverallBadge(sales, 2026);
   assert.equal(badge.status, 'exceeded');
   assert.equal(badge.text, 'DAC7');
+
+  // Exact 2,000 EUR is still warning (not exceeded) and amber badge caps at 99%
+  const exactBadge = computeOverallBadge(
+    [{ platform: 'ebay', date: '2026-02-10', sellPrice: 2000, reportable: true }],
+    2026
+  );
+  assert.equal(exactBadge.status, 'warning');
+  assert.equal(exactBadge.text, '99%');
 });
 
 test('fuzz invariants: 500 randomized sales never produce NaN, negative remainders, or >100% bars', () => {

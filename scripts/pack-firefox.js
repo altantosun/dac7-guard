@@ -20,9 +20,13 @@ try {
     fs.cpSync(path.join(root, item), path.join(tmpDir, item), { recursive: true });
   }
 
-  // Firefox MV3 requires browser_specific_settings.gecko and background.scripts fallback
+  // Firefox MV3 requires browser_specific_settings.gecko, options_ui, and background.scripts fallback
   const ffManifest = {
     ...manifest,
+    options_ui: {
+      page: 'src/dashboard/dashboard.html',
+      open_in_tab: true
+    },
     background: {
       scripts: ['src/background/service-worker.js'],
       type: 'module'
@@ -30,10 +34,14 @@ try {
     browser_specific_settings: {
       gecko: {
         id: 'dac7-guard@altantosun.github.io',
-        strict_min_version: '121.0'
+        strict_min_version: '128.0',
+        data_collection_permissions: {
+          required: ['none']
+        }
       }
     }
   };
+  delete ffManifest.options_page;
 
   fs.writeFileSync(path.join(tmpDir, 'manifest.json'), JSON.stringify(ffManifest, null, 2));
 

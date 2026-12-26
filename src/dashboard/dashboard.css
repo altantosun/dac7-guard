@@ -331,6 +331,17 @@ body {
   overflow-x: auto;
 }
 
+#scanReview {
+  margin: 0;
+  padding: 10px 12px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

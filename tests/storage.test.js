@@ -125,6 +125,8 @@ test('full CRUD lifecycle, deduplication, batch insert, import merge, and settin
   const merged = await mergeImportedSales([
     null,
     'invalid',
+    [],
+    {},
     { id: r1.sale.id, title: 'Ignored dup by id', sellPrice: 99 },
     { platform: 'ebay', externalId: 'ord-1', title: 'Ignored dup by ext', sellPrice: 99 },
     { platform: 'vinted', title: 'Jacke', sellPrice: 35, date: '2026-05-01' }

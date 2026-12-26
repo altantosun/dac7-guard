@@ -30,15 +30,19 @@ function loadScript(relPath) {
  * Matches a URL against a Chrome Manifest V3 match pattern (e.g. "https://www.vinted.pl/*").
  */
 function matchesChromePattern(pattern, url) {
-  const escaped = pattern
-    .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*/g, '.*');
-  return new RegExp(`^${escaped}$`).test(url);
+  const m = pattern.match(/^(https?):\/\/(\*\.)?([^/]+)\/(.*)$/);
+  if (!m) return false;
+  const [, scheme, wildcard, host, rest] = m;
+  const escapedHost = host.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  const escapedRest = rest.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  const hostRe = wildcard ? `(?:[^/]+\\.)?${escapedHost}` : escapedHost;
+  return new RegExp(`^${scheme}://${hostRe}/${escapedRest}$`).test(url);
 }
 
 function getInjectedScriptsForUrl(url) {
   const scripts = [];
   for (const cs of MANIFEST.content_scripts) {
+    if (cs.world === 'MAIN') continue;
     if (cs.matches.some((m) => matchesChromePattern(m, url))) {
       scripts.push(...cs.js);
     }
@@ -299,6 +303,7 @@ async function mountMarketplacePage({ url, uiLang = 'en-US', buildDom }) {
     window: {
       location: {
         href: parsed.href,
+        origin: parsed.origin,
         hostname: parsed.hostname,
         pathname: parsed.pathname,
         search: parsed.search
@@ -334,6 +339,7 @@ async function mountMarketplacePage({ url, uiLang = 'en-US', buildDom }) {
       fn();
       return 0;
     },
+    clearTimeout: () => {},
     setInterval: () => 0,
     clearInterval: () => {},
     Intl,

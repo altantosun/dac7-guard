@@ -1,7 +1,6 @@
 import {
   DAC7_MAX_REVENUE_EUR,
   DAC7_MAX_TRANSACTIONS,
-  ESTG_PROFIT_EXEMPTION_EUR,
   PLATFORMS,
   calculatePlatformStats,
   calculateTaxSummary,
@@ -29,6 +28,7 @@ import {
   parseJsonBackup,
   triggerDownload
 } from '../shared/export.js';
+import { parseEbayOrdersCsv } from '../shared/ebay-csv.js';
 import { applyI18n, detectLocale, t } from '../shared/i18n.js';
 
 const state = {
@@ -66,6 +66,7 @@ const els = {
   captureDeleteCheck: document.getElementById('captureDeleteCheck'),
   jsonExportBtn: document.getElementById('jsonExportBtn'),
   jsonImportInput: document.getElementById('jsonImportInput'),
+  ebayCsvImportInput: document.getElementById('ebayCsvImportInput'),
   clearAllBtn: document.getElementById('clearAllBtn'),
   settingsMsg: document.getElementById('settingsMsg')
 };
@@ -75,7 +76,7 @@ function populateYears() {
   const years = new Set([current, current - 1, current - 2]);
   for (const s of state.sales) {
     const y = Number(String(s.date || '').slice(0, 4));
-    if (y >= 2023 && y <= current + 1) years.add(y);
+    if (y >= 2020 && y <= current + 1) years.add(y);
   }
   const sorted = [...years].sort((a, b) => b - a);
   els.yearSelect.innerHTML = sorted
@@ -83,9 +84,12 @@ function populateYears() {
     .join('');
 }
 
-function statusLabel(status, lang) {
+function statusLabel(status, lang, warningRatio = 0.8) {
   if (status === 'exceeded') return t('exceeded', lang);
-  if (status === 'warning') return t('warnShort', lang);
+  if (status === 'warning') {
+    const pct = Math.round(warningRatio * 100);
+    return lang === 'en' ? `Warning (≥${pct}%)` : `Achtung (≥${pct} %)`;
+  }
   return t('okShort', lang);
 }
 
@@ -93,6 +97,7 @@ let isSubmitting = false;
 let isImporting = false;
 let isClearing = false;
 let settingsSequence = 0;
+let storageSyncSequence = 0;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -147,10 +152,12 @@ function renderPlatformCards(lang) {
           ? `${stats.remainingTx} sales / ${formatEur(stats.remainingRevenue)} remaining`
           : `Noch ${stats.remainingTx} Verkäufe / ${formatEur(stats.remainingRevenue)} Luft`;
 
+    const txWarn = stats.reportableCount / DAC7_MAX_TRANSACTIONS >= warnRatio;
+    const revWarn = stats.reportableRevenue / DAC7_MAX_REVENUE_EUR >= warnRatio;
     card.innerHTML = `
       <div class="p-head">
         <h3>${getPlatformDisplayName(p.id, lang)}</h3>
-        <span class="badge ${stats.status}">${statusLabel(stats.status, lang)}</span>
+        <span class="badge ${stats.status}">${statusLabel(stats.status, lang, warnRatio)}</span>
       </div>
       <div>
         <div class="metric-row">
@@ -158,7 +165,7 @@ function renderPlatformCards(lang) {
           <strong>${stats.reportableCount} / ${DAC7_MAX_TRANSACTIONS}</strong>
         </div>
         <div class="bar">
-          <div class="bar-fill ${stats.reportableCount >= DAC7_MAX_TRANSACTIONS ? 'exceeded' : stats.txProgressPct >= warnRatio * 100 ? 'warning' : ''}" style="width:${stats.txProgressPct}%"></div>
+          <div class="bar-fill ${stats.reportableCount >= DAC7_MAX_TRANSACTIONS ? 'exceeded' : txWarn ? 'warning' : ''}" style="width:${stats.txProgressPct}%"></div>
         </div>
       </div>
       <div>
@@ -167,7 +174,7 @@ function renderPlatformCards(lang) {
           <strong>${formatEur(stats.reportableRevenue)} / ${formatEur(DAC7_MAX_REVENUE_EUR)}</strong>
         </div>
         <div class="bar">
-          <div class="bar-fill ${stats.reportableRevenue > DAC7_MAX_REVENUE_EUR ? 'exceeded' : stats.revenueProgressPct >= warnRatio * 100 ? 'warning' : ''}" style="width:${stats.revenueProgressPct}%"></div>
+          <div class="bar-fill ${stats.reportableRevenue > DAC7_MAX_REVENUE_EUR ? 'exceeded' : revWarn ? 'warning' : ''}" style="width:${stats.revenueProgressPct}%"></div>
         </div>
       </div>
       <div class="sub">${subText}</div>
@@ -190,7 +197,7 @@ function renderTaxSummary(lang) {
     lang === 'en'
       ? `${tax.itemsWithCost} of ${tax.totalSalesCount} items with purchase price`
       : `${tax.itemsWithCost} von ${tax.totalSalesCount} Artikeln mit Einkaufspreis`;
-  els.shortTermProfit.textContent = `${formatEur(tax.taxableShortTermProfit)} / ${formatEur(ESTG_PROFIT_EXEMPTION_EUR)}`;
+  els.shortTermProfit.textContent = `${formatEur(tax.taxableShortTermProfit)} / ${formatEur(tax.exemptionLimit)}`;
   els.estgBar.style.width = `${tax.profitProgressPct}%`;
   els.estgBar.className = `bar-fill ${tax.status === 'ok' ? '' : tax.status}`;
 }
@@ -295,6 +302,10 @@ function render() {
   renderPlatformCards(lang);
   renderTaxSummary(lang);
   renderTable(lang);
+  if (state.editingId) {
+    const submitBtn = els.addForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.textContent = t('saveChanges', lang);
+  }
 }
 
 function resetAddForm() {
@@ -477,8 +488,16 @@ async function init() {
         throw new Error(t('fileTooLarge', lang));
       }
       const text = await file.text();
-      const { sales } = parseJsonBackup(text);
+      const { sales, settings } = parseJsonBackup(text);
       const { addedCount } = await mergeImportedSales(sales);
+      if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+        const savedSettings = await saveSettings(settings);
+        state.settings = savedSettings;
+        els.warnThresholdInput.value = String(Math.round((savedSettings.warningRatio ?? 0.8) * 100));
+        if (els.langSelect) els.langSelect.value = savedSettings.language || 'auto';
+        els.showPillCheck.checked = savedSettings.showFloatingPill !== false;
+        els.captureDeleteCheck.checked = savedSettings.captureDeletePrompt !== false;
+      }
       state.sales = await getSales();
       populateYears();
       render();
@@ -494,6 +513,36 @@ async function init() {
       els.jsonImportInput.value = '';
     }
   });
+
+  if (els.ebayCsvImportInput) {
+    els.ebayCsvImportInput.addEventListener('change', async () => {
+      const file = els.ebayCsvImportInput.files?.[0];
+      if (!file || isImporting) return;
+      isImporting = true;
+      const lang = currentLang();
+      try {
+        if (file.size > 5 * 1024 * 1024) {
+          throw new Error(t('fileTooLarge', lang));
+        }
+        const text = await file.text();
+        const { sales, skipped } = parseEbayOrdersCsv(text);
+        const { addedCount } = await mergeImportedSales(sales);
+        state.sales = await getSales();
+        populateYears();
+        render();
+        showMsg(
+          lang === 'en'
+            ? `${addedCount} eBay orders imported (${skipped} skipped).`
+            : `${addedCount} eBay-Bestellungen importiert (${skipped} übersprungen).`
+        );
+      } catch (err) {
+        showMsg(lang === 'en' ? `eBay CSV import failed: ${err.message}` : `eBay-CSV-Import fehlgeschlagen: ${err.message}`);
+      } finally {
+        isImporting = false;
+        els.ebayCsvImportInput.value = '';
+      }
+    });
+  }
 
   els.clearAllBtn.addEventListener('click', async () => {
     if (isClearing) return;
@@ -512,8 +561,11 @@ async function init() {
     }
   });
 
-  chrome.storage.onChanged.addListener(async () => {
+  chrome.storage.onChanged.addListener(async (_changes, areaName) => {
+    if (areaName && areaName !== 'local') return;
+    const seq = ++storageSyncSequence;
     const [freshSales, freshSettings] = await Promise.all([getSales(), getSettings()]);
+    if (seq !== storageSyncSequence) return;
     state.sales = freshSales;
     state.settings = freshSettings;
     els.warnThresholdInput.value = String(Math.round((freshSettings.warningRatio ?? 0.8) * 100));

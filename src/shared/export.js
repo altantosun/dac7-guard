@@ -14,7 +14,7 @@ function escapeCsvCell(value, { isNumeric = false } = {}) {
   if (!isNumeric && /^[\s\p{Cc}\p{Cf}]*[=+\-@\t\r\n＝＋－＠]/u.test(str)) {
     str = `'${str}`;
   }
-  if (/[;"\r\n]/.test(str)) {
+  if (isNumeric ? /[;"\r\n]/.test(str) : /[;,"\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
@@ -49,7 +49,7 @@ export function buildCsv(sales, year = null) {
     'Inserats-ID'
   ];
 
-  const lines = [headers.map(escapeCsvCell).join(';')];
+  const lines = [headers.map((h) => escapeCsvCell(h)).join(';')];
 
   for (const sale of rows) {
     const sell = Number(sale.sellPrice) || 0;
@@ -145,6 +145,6 @@ export function triggerDownload(content, filename, mimeType) {
     a.click();
   } finally {
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 }

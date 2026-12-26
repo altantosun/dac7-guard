@@ -101,7 +101,10 @@ export const MESSAGES = {
     backupDownloaded: 'JSON-Backup heruntergeladen.',
     fileTooLarge: 'Datei ist größer als 5 MB.',
     clearAllConfirm: 'Wirklich alle gespeicherten Verkäufe unwiderruflich löschen?',
-    allDataCleared: 'Alle lokalen Daten gelöscht.'
+    allDataCleared: 'Alle lokalen Daten gelöscht.',
+    pillDisabledText: 'Die Status-Leiste auf Marktplätzen ist deaktiviert.',
+    enablePillBtn: 'Aktivieren',
+    ebayCsvImportBtn: 'eBay CSV importieren'
   },
   en: {
     subtitle: 'EU DAC7 & Private Resale Tracker',
@@ -187,7 +190,10 @@ export const MESSAGES = {
     backupDownloaded: 'JSON backup downloaded.',
     fileTooLarge: 'File is larger than 5 MB.',
     clearAllConfirm: 'Really delete all saved sales permanently?',
-    allDataCleared: 'All local data deleted.'
+    allDataCleared: 'All local data deleted.',
+    pillDisabledText: 'The floating widget on marketplaces is turned off.',
+    enablePillBtn: 'Enable',
+    ebayCsvImportBtn: 'Import eBay CSV'
   }
 };
 

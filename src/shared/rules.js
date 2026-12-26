@@ -5,7 +5,8 @@
 
 export const DAC7_MAX_TRANSACTIONS = 30;
 export const DAC7_MAX_REVENUE_EUR = 2000;
-export const ESTG_PROFIT_EXEMPTION_EUR = 1000; // § 23 Abs. 3 Satz 5 EStG (seit 2024)
+export const ESTG_PROFIT_EXEMPTION_EUR = 1000; // § 23 Abs. 3 Satz 5 EStG (seit 2024; 600 € bis 2023)
+export const ESTG_PROFIT_EXEMPTION_PRE_2024_EUR = 600;
 export const DEFAULT_WARNING_RATIO = 0.8; // 80% -> 24 Verkäufe / 1.600 €
 
 export const PLATFORMS = {
@@ -22,16 +23,16 @@ export const PLATFORMS = {
     name: 'eBay',
     color: '#e53238',
     defaultReportable: true,
-    hint: 'eBay wickelt Zahlungen über das eigene System ab – alle Verkäufe zählen zur DAC7-Grenze.',
-    hintEn: 'eBay processes payments through its own system – all completed sales count toward the EU DAC7 limit (30 sales or > €2,000).'
+    hint: 'eBay wickelt Zahlungen über das eigene System ab – alle Verkäufe zählen zur DAC7-Grenze. Das Scan-Widget erscheint unten rechts auf „Mein eBay → Verkauft“ oder im Verkäufer-Cockpit.',
+    hintEn: 'eBay processes payments through its own system – all completed sales count toward the EU DAC7 limit (30 sales or > €2,000). The bottom-right Scan widget appears on My eBay → Sold and Seller Hub.'
   },
   vinted: {
     id: 'vinted',
     name: 'Vinted',
     color: '#007782',
     defaultReportable: true,
-    hint: 'Verkäufe über das Vinted-System zählen zur DAC7-Grenze (30 Verkäufe oder > 2.000 €).',
-    hintEn: 'Sales processed via Vinted count toward the EU DAC7 reporting limit (30 sales or > €2,000 per calendar year).'
+    hint: 'Verkäufe über das Vinted-System zählen zur DAC7-Grenze (30 Verkäufe oder > 2.000 €). Das Scan-Widget erscheint unten rechts unter „Meine Bestellungen → Verkauft“.',
+    hintEn: 'Sales processed via Vinted count toward the EU DAC7 reporting limit (30 sales or > €2,000 per calendar year). The bottom-right Scan widget appears on Vinted → My Orders → Sold.'
   },
   willhaben: {
     id: 'willhaben',
@@ -152,15 +153,25 @@ export function parseGermanPrice(input) {
   if (/^(zu verschenken|gratuit|free|gratis)$/i.test(trimmed) || /zu verschenken/i.test(trimmed)) {
     return 0;
   }
+  if (/^[-−]\s*\d/.test(trimmed)) return null;
 
-  // Normalize non-breaking / narrow spaces used as thousand separators (FR/PL/SE: "1 250,50 €")
-  const normalized = trimmed.replace(/(\d)[\u00a0\u202f ]+(?=\d{3}(?:[^\d]|$))/g, '$1');
+  // 1. Always normalize NBSP / narrow-NBSP thousand separators (FR/PL/SE: "1\u00a0250,50 €")
+  let normalized = trimmed.replace(
+    /(^|[^\d])(\d{1,3})((?:[\u00a0\u202f]\d{3})+)(?=[^\d]|$)/g,
+    (_m, prefix, first, rest) => `${prefix}${first}${rest.replace(/[\u00a0\u202f]+/g, '')}`
+  );
+  // 2. Only collapse ASCII-space thousand separators when preceded by start or explicit delimiter/currency
+  normalized = normalized.replace(
+    /(^|[•|([;,\n\r]\s*|(?:€|EUR|£|GBP|US\$|\$|USD|CHF|zł|zl|PLN)\s*)(\d{1,3})((?: \d{3})+)(?=[^\d]|$)/gi,
+    (_m, prefix, first, rest) => `${prefix}${first}${rest.replace(/ +/g, '')}`
+  );
 
   // Match English (1,250.50 / 1,200), European (1.250,50 / 1.200 / 12,50), or plain decimals (19.99)
   const match = normalized.match(
     /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+|\d+(?:\.\d{1,2})?)/
   );
   if (!match) return null;
+  if (match.index > 0 && /[-−]/.test(normalized[match.index - 1])) return null;
 
   let token = match[1];
   if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(token)) {
@@ -280,59 +291,65 @@ export function calculatePlatformStats(sales, year, platformId, warningRatio = D
  */
 export function calculateTaxSummary(sales, year, warningRatio = DEFAULT_WARNING_RATIO) {
   const safeWarnRatio = clampWarningRatio(warningRatio);
-  const yearSales = filterSalesByYear(sales, year);
+  const numericYear = Number(year);
+  const exemptionLimit = numericYear <= 2023 ? ESTG_PROFIT_EXEMPTION_PRE_2024_EUR : ESTG_PROFIT_EXEMPTION_EUR;
+  const exemptionLimitCents = exemptionLimit * 100;
+  const yearSales = filterSalesByYear(sales, numericYear);
 
-  let totalRevenue = 0;
-  let totalKnownCost = 0;
-  let netProfitLoss = 0;
-  let shortTermNet = 0;
+  let totalRevenueCents = 0;
+  let totalKnownCostCents = 0;
+  let netProfitLossCents = 0;
+  let shortTermNetCents = 0;
   let itemsWithCost = 0;
 
   for (const sale of yearSales) {
-    const sell = Number(sale.sellPrice) || 0;
-    totalRevenue += sell;
+    const rawSell = Number(sale.sellPrice);
+    const sellCents = Number.isFinite(rawSell) && rawSell > 0 ? Math.round(rawSell * 100) : 0;
+    totalRevenueCents += sellCents;
 
     if (sale.buyPrice !== null && sale.buyPrice !== undefined && sale.buyPrice !== '') {
-      const buy = Number(sale.buyPrice);
-      if (Number.isFinite(buy) && buy >= 0) {
+      const rawBuy = Number(sale.buyPrice);
+      if (Number.isFinite(rawBuy) && rawBuy >= 0) {
+        const buyCents = Math.round(rawBuy * 100);
         itemsWithCost += 1;
-        totalKnownCost += buy;
-        const diff = sell - buy;
-        netProfitLoss += diff;
+        totalKnownCostCents += buyCents;
+        const diffCents = sellCents - buyCents;
+        netProfitLossCents += diffCents;
 
         // § 23 Abs. 3 EStG: Verluste aus privaten Veräußerungsgeschäften (< 1 Jahr, Nicht-Alltagsgegenstände)
         // können im selben Kalenderjahr mit Gewinnen verrechnet werden.
         if (sale.heldUnderOneYear && !sale.isEverydayItem) {
-          shortTermNet += diff;
+          shortTermNetCents += diffCents;
         }
       }
     }
   }
 
-  const taxableShortTermProfit = Math.max(0, Math.round(shortTermNet * 100) / 100);
-  totalRevenue = Math.round(totalRevenue * 100) / 100;
-  totalKnownCost = Math.round(totalKnownCost * 100) / 100;
-  netProfitLoss = Math.round(netProfitLoss * 100) / 100;
+  const taxableShortTermProfitCents = Math.max(0, shortTermNetCents);
+  const totalRevenue = totalRevenueCents / 100;
+  const totalKnownCost = totalKnownCostCents / 100;
+  const netProfitLoss = netProfitLossCents / 100;
+  const taxableShortTermProfit = taxableShortTermProfitCents / 100;
 
-  const profitRatio = taxableShortTermProfit / ESTG_PROFIT_EXEMPTION_EUR;
+  const profitRatio = taxableShortTermProfitCents / exemptionLimitCents;
   let status = 'ok';
-  if (taxableShortTermProfit >= ESTG_PROFIT_EXEMPTION_EUR) {
+  if (taxableShortTermProfitCents >= exemptionLimitCents) {
     status = 'exceeded';
   } else if (profitRatio >= safeWarnRatio) {
     status = 'warning';
   }
 
   return {
-    year: Number(year),
+    year: numericYear,
     totalSalesCount: yearSales.length,
     totalRevenue,
     totalKnownCost,
     netProfitLoss,
     taxableShortTermProfit,
     itemsWithCost,
-    exemptionLimit: ESTG_PROFIT_EXEMPTION_EUR,
+    exemptionLimit,
     profitProgressPct: Math.min(100, Math.round(profitRatio * 100)),
-    remainingExemption: Math.max(0, Math.round((ESTG_PROFIT_EXEMPTION_EUR - taxableShortTermProfit) * 100) / 100),
+    remainingExemption: Math.max(0, (exemptionLimitCents - taxableShortTermProfitCents) / 100),
     status
   };
 }
@@ -395,7 +412,7 @@ export function computeOverallBadge(sales, year, warningRatio = DEFAULT_WARNING_
     return { text: 'DAC7', color: '#dc2626', status: 'exceeded' };
   }
   if (worstStatus === 'warning') {
-    return { text: `${maxPct}%`, color: '#d97706', status: 'warning' };
+    return { text: `${Math.min(99, maxPct)}%`, color: '#d97706', status: 'warning' };
   }
   return { text: '', color: '#16a34a', status: 'ok' };
 }

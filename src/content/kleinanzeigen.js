@@ -19,23 +19,23 @@
 
   if (!isSellerArea && !isAdPage) return;
 
-  function extractListingFromElement(el) {
+  function extractListingFromElement(el, { allowDocumentFallback = true } = {}) {
     const card =
-      el.closest('article, li, [data-adid], .aditem, .manageaditem, .cardbox') || document.body;
+      el.closest('article, li, [data-adid], .aditem, .manageaditem, .cardbox') || (allowDocumentFallback ? document.body : el);
 
     const externalId =
       card.getAttribute('data-adid') ||
       card.dataset?.adid ||
-      (window.location.pathname.match(/\/(\d{7,12})-/) || [])[1] ||
+      (allowDocumentFallback ? (window.location.pathname.match(/\/(\d{7,12})-/) || [])[1] : null) ||
       null;
 
     const titleEl =
       card.querySelector('#viewad-title, h1, h2 a, h2, .text-module-begin a, .aditem-main--middle--title, [data-testid="ad-title"]') ||
-      document.querySelector('#viewad-title, h1');
+      (allowDocumentFallback ? document.querySelector('#viewad-title, h1') : null);
 
     const priceEl =
       card.querySelector('#viewad-price, .aditem-main--middle--price-shipping--price, .manageaditem-price, [data-testid="ad-price"]') ||
-      document.querySelector('#viewad-price');
+      (allowDocumentFallback ? document.querySelector('#viewad-price') : null);
 
     const title = titleEl
       ? titleEl.textContent
@@ -81,12 +81,17 @@
 
       if (!isCompletedOrder) return;
 
-      const info = extractListingFromElement(card);
-      if (!info.title) return;
+      const info = extractListingFromElement(card, { allowDocumentFallback: false });
+      if (!info.title || info.sellPrice === '') return;
 
       const dedupeKey = info.externalId || `${info.title}_${info.sellPrice}`;
       if (seen.has(dedupeKey)) return;
       seen.add(dedupeKey);
+
+      const date =
+        typeof window.__DAC7_GUARD_WIDGET__.extractSaleDate === 'function'
+          ? window.__DAC7_GUARD_WIDGET__.extractSaleDate(card)
+          : null;
 
       results.push({
         platform: 'kleinanzeigen',
@@ -96,6 +101,7 @@
         reportable: true,
         isEverydayItem: true,
         heldUnderOneYear: false,
+        ...(date ? { date } : {}),
         externalId: info.externalId,
         note:
           lang === 'en'
@@ -126,6 +132,15 @@
       captureDeleteEnabled = res.settings.captureDeletePrompt !== false;
     }
   });
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName && areaName !== 'local') return;
+      if (changes && changes.dac7_guard_settings_v1 && changes.dac7_guard_settings_v1.newValue) {
+        captureDeleteEnabled = changes.dac7_guard_settings_v1.newValue.captureDeletePrompt !== false;
+      }
+    });
+  }
 
   // Listen for clicks on "Anzeige löschen" / "Verkauft" buttons on "Meine Anzeigen" and own ad pages
   // (avoid false positives on "Nachrichten" where "Löschen" deletes a chat conversation)
